@@ -237,7 +237,7 @@ try {
   await nudge.waitFor();
   assert.match(await nudge.textContent(), proposalsSaved);
   await page.goto(details.base + 'agenda.html?present=seminar-1#token=' + 'T'.repeat(43));
-  await page.getByLabel('Talk title', {exact:true}).fill('Cross-origin private title');
+  await page.getByLabel('Talk title', {exact:true}).fill('Cross-origin public title');
   await page.getByLabel('Abstract', {exact:false}).fill('Private abstract, visible only to invitees.');
   await page.getByRole('radio', {name:'Public', exact:true}).check();
   const html = '<!doctype html><h1>Private explainer</h1><script>try{document.cookie;document.body.dataset.isolated="no"}catch(e){document.body.dataset.isolated="yes"}</script>';
@@ -266,12 +266,14 @@ try {
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
   assert.deepEqual(Buffer.concat(chunks), pdf);
   await page.reload();
-  await page.getByText('Cross-origin private title', {exact:true}).waitFor();
+  await page.getByText('Cross-origin public title', {exact:true}).waitFor();
   await page.getByRole('link', {name:'browser-test@example.com', exact:true}).waitFor();
   const visitor = await browser.newPage();
   await visitor.goto(details.base + 'agenda.html');
   await visitor.getByText('Browser Test', {exact:true}).waitFor();
-  assert.equal(await visitor.getByText('Cross-origin private title').count(), 0);
+  await visitor.getByText('Cross-origin public title', {exact:true}).waitFor();
+  assert.doesNotMatch(await visitor.locator('#agenda-list').textContent(), /Private abstract|browser-test@example\.com|Provisional research topic|Onsite research discussion/);
+  assert.equal(await visitor.getByRole('button', {name:/Open explainer|Download slides/}).count(), 0);
   assert.equal(await visitor.locator('input:visible, textarea:visible').count(), 0);
   await visitor.goto(details.base);
   await visitor.locator('button.calendar-date').first().click();
