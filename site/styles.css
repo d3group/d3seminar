@@ -352,6 +352,7 @@ button.calendar-date[aria-expanded="true"] .calendar-day-number { text-decoratio
 .vote-professor { --vote-role-color: #315e48; }
 .vote-student { --vote-role-color: #193f68; }
 .vote-public { --vote-role-color: #193f68; }
+.vote-other { --vote-role-color: #737b84; }
 .vote-mark { color: var(--vote-role-color); }
 .vote-unknown { color: #737b84; }
 .vote-key { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 12px 0 0; padding: 0; font-size: 11px; color: var(--muted); }

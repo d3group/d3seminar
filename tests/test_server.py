@@ -190,7 +190,7 @@ class StoreTests(unittest.TestCase):
         presentations.save(self.store, TOKEN, dict(talk, title='Published research update', visibility='public'))
         presentations.save(self.store, 'B'*43, dict(talk, visibility='internal'))
         public = self.store.public_event(POLL)
-        self.assertEqual(set(public), {'poll', 'final_event', 'availability_closed', 'totals', 'presentations'})
+        self.assertEqual(set(public), {'poll', 'final_event', 'availability_closed', 'totals', 'role_totals', 'presentations'})
         self.assertEqual(public['totals'][SLOT], dict(available=1, unavailable=1, unknown=1))
         self.assertEqual(public['totals'][poll['slots'][1]['id']], dict(available=0, unavailable=0, unknown=3))
         self.assertEqual(public['presentations'], [dict(name='Ada', title='Published research update')])
@@ -211,6 +211,30 @@ class StoreTests(unittest.TestCase):
         public = store.public_event(POLL)
         self.assertEqual(public['poll'], POLL)
         self.assertEqual(public['totals'][SLOT], dict(available=0, unavailable=0, unknown=POLL['required_participants']))
+        self.assertEqual(public['presentations'], [])
+
+    def test_public_role_totals_are_anonymous_and_sum_to_overall_counts(self):
+        poll = dict(POLL, required_participants=5)
+        records = [dict(INVITE, id=letter*24, name='Private person ' + letter,
+                        email=letter + '@example.com', token_hash=seminar.digest(letter.upper()*43),
+                        role=role, poll=poll, revision=seminar.event_revision(poll))
+                   for letter, role in [('a', 'professor'), ('b', 'student'), ('c', 'member'), ('d', '')]]
+        self.store.sync(records)
+        for letter, answer in [('A', 'available'), ('B', 'unavailable')]:
+            self.store.respond(dict(RESPONSE, token=letter*43, revision=records[0]['revision'],
+                                    **{'answer:' + SLOT:answer}))
+        public = self.store.public_event(poll)
+        self.assertEqual(public['role_totals'][SLOT], {
+            'professor':dict(available=1, unavailable=0, unknown=0),
+            'student':dict(available=0, unavailable=1, unknown=0),
+            'other':dict(available=0, unavailable=0, unknown=3)})
+        for slot_id, groups in public['role_totals'].items():
+            self.assertEqual({answer:sum(group[answer] for group in groups.values())
+                              for answer in ('available', 'unavailable', 'unknown')}, public['totals'][slot_id])
+        serialized = json.dumps(public['role_totals'])
+        for record in records:
+            for key in ('id', 'name', 'email', 'token_hash'):
+                self.assertNotIn(record[key], serialized)
         self.assertEqual(public['presentations'], [])
 
     def test_calendar_votes_require_active_invitation_and_exclude_private_fields(self):
@@ -597,7 +621,7 @@ class HTTPTests(unittest.TestCase):
             status, body = self.request('POST', '/api/public-event', json.dumps(dict(token=token, include_votes=True, include_presentations=True, action='finalize')), headers)
             self.assertEqual(status, 200)
             public = json.loads(body)
-            self.assertEqual(set(public), {'ok', 'poll', 'final_event', 'availability_closed', 'totals', 'presentations'})
+            self.assertEqual(set(public), {'ok', 'poll', 'final_event', 'availability_closed', 'totals', 'role_totals', 'presentations'})
             self.assertNotIn('Ada', body)
             self.assertEqual(set(public['totals'][SLOT]), {'available', 'unavailable', 'unknown'})
         for token in ('', 'X'*43):

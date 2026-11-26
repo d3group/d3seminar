@@ -209,7 +209,7 @@ async function start() {
         if (!response.ok || !data.ok) throw new Error(data.error || 'Public responses could not be loaded.');
         entry.event = {...entry.event, ...data.poll};
         renderDeadline(entry, data.poll, data.final_event, false, data.availability_closed);
-        renderCalendar(entry.calendar, entry.event, {confirmed:Boolean(data.final_event), confirmedSlotId:data.final_event?.slot_id, closed:Boolean(data.availability_closed), disabledSlotIds:data.disabled_slot_ids, totals:data.totals});
+        renderCalendar(entry.calendar, entry.event, {confirmed:Boolean(data.final_event), confirmedSlotId:data.final_event?.slot_id, closed:Boolean(data.availability_closed), disabledSlotIds:data.disabled_slot_ids, totals:data.totals, roleTotals:data.role_totals});
         renderAgendaPreview(entry.agenda, entry.event, data.presentations);
       } catch {
         entry.calendar.append(element('p', 'Availability totals could not be loaded. Please refresh to try again.', 'notice error'));

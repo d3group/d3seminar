@@ -80,6 +80,11 @@ try {
   await publicResponses.route(details.api + 'api/public-event', async route => {
     const response = await route.fetch(), data = await response.json();
     data.totals = Object.fromEntries(data.poll.slots.map(slot => [slot.id, {available:2, unavailable:1, unknown:1}]));
+    data.role_totals = Object.fromEntries(data.poll.slots.map(slot => [slot.id, {
+      professor:{available:1, unavailable:0, unknown:1},
+      student:{available:1, unavailable:1, unknown:0},
+      other:{available:0, unavailable:0, unknown:0}
+    }]));
     if (publicConfirmed) data.final_event = {slot_id:data.poll.slots[0].id, start:data.poll.slots[0].start, end:data.poll.slots[0].end};
     await route.fulfill({response, json:data});
   });
@@ -91,6 +96,16 @@ try {
     assert.equal(await date.locator('.vote-available').count(), 2);
     assert.equal(await date.locator('.vote-unavailable').count(), 1);
     assert.equal(await date.locator('.vote-unknown').count(), 1);
+    const professor = date.locator('.vote-professor.vote-available');
+    const student = date.locator('.vote-student.vote-available');
+    await professor.hover({force:true});
+    assert.equal(await professor.locator('title').textContent(), 'Professor · Available');
+    assert.equal(await professor.evaluate(mark => getComputedStyle(mark).color), 'rgb(49, 94, 72)');
+    await student.hover({force:true});
+    assert.equal(await student.locator('title').textContent(), 'PhD Student · Available');
+    assert.equal(await student.evaluate(mark => getComputedStyle(mark).color), 'rgb(25, 63, 104)');
+    const radius = mark => { const box = mark.getBBox(); return Math.hypot(box.x + box.width / 2 - 30, box.y + box.height / 2 - 30); };
+    assert.ok(await student.evaluate(radius) > await professor.evaluate(radius));
     await date.click();
     await card.getByRole('heading', {name:'Anonymous responses', exact:true}).waitFor();
     assert.equal(await card.locator('.votes-count').textContent(), '2 of 4 available');

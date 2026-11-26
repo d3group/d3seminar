@@ -150,17 +150,24 @@ class Store:
             records = [r for r in self.records(session) if r['active'] and 'poll' in r]
             poll = seminar.poll_data(records[0]['poll'] if records else fallback_poll)
             records = [r for r in records if r['revision'] == seminar.event_revision(poll)]
-            totals = {}
+            totals, role_totals = {}, {}
             for slot in poll['slots']:
-                counts = {value:sum(r['answers'].get(slot['id']) == value for r in records) for value in ('available', 'unavailable')}
-                counts['unknown'] = max(poll['required_participants'], len(records)) - sum(counts.values())
+                groups = {role:dict(available=0, unavailable=0, unknown=0) for role in ('professor', 'student', 'other')}
+                for record in records:
+                    role = record.get('role')
+                    role = role if role in ('professor', 'student') else 'other'
+                    answer = record['answers'].get(slot['id'])
+                    groups[role][answer if answer in ANSWERS else 'unknown'] += 1
+                groups['other']['unknown'] += max(0, poll['required_participants'] - len(records))
+                counts = {answer:sum(group[answer] for group in groups.values()) for answer in ('available', 'unavailable', 'unknown')}
                 totals[slot['id']] = counts
+                role_totals[slot['id']] = groups
             state = self.state(session)
             final = state.get('final_event')
             # Public data is an explicit projection: never include the private programme or roster.
             final = {key:final[key] for key in ('slot_id', 'start', 'end')} if final else None
             return dict(poll=poll, final_event=final, availability_closed=bool(state.get('availability_closed')),
-                        totals=totals, presentations=presentations.listing(self, session),
+                        totals=totals, role_totals=role_totals, presentations=presentations.listing(self, session),
                         **({'disabled_slot_ids':state['disabled_slot_ids']} if state.get('disabled_slot_ids') else {}))
 
     def respond(self, params):
