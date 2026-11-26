@@ -222,9 +222,13 @@ async function moveToEvent(eventId, participantId, destinationId) {
 
 function presenterList(talks) {
   const section = element('section', '', 'public-presenters');
-  section.append(element('h3', 'Presenters'));
+  section.append(element('h3', 'Public talks'));
   const list = element('ul', '');
-  for (const talk of talks) list.append(element('li', talk.name));
+  for (const talk of talks) {
+    const row = element('li', '');
+    if (talk.title) row.append(element('strong', talk.title, 'public-talk-title'));
+    row.append(element('span', talk.name)); list.append(row);
+  }
   section.append(list);
   return section;
 }
@@ -325,7 +329,7 @@ function updateVisibilityNote() {
     return;
   }
   $('visibility-note').textContent = visibility() === 'public'
-    ? 'Only presenter names will appear publicly. Your title, abstract and materials stay within the group. Choose Public only for mature topics nearing publication.'
+    ? 'Your title and presenter names will appear publicly. Your abstract and materials stay within the group. Choose Public only for mature topics nearing publication.'
     : 'Only invited participants can see your talk and materials.';
 }
 
@@ -533,7 +537,7 @@ async function start() {
   const failed = entries.some(entry => entry.error);
   $('agenda-notice').hidden = Boolean(token) && !failed;
   $('agenda-notice').classList.toggle('error', failed);
-  $('agenda-notice').textContent = failed ? 'Some agendas could not be loaded. Please try again.' : 'Public entries show presenter names only. Talk details and materials are shared with invited participants.';
+  $('agenda-notice').textContent = failed ? 'Some agendas could not be loaded. Please try again.' : 'Public entries show talk titles and presenter names. Abstracts and materials are shared with invited participants.';
   if ($('presentation-editor').hidden) {
     const target = $('agenda-' + new URLSearchParams(location.search).get('event'));
     if (target) {

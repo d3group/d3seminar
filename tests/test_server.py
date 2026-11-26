@@ -179,7 +179,7 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn('token_hash', response)
         self.assertNotIn('participants', response)
 
-    def test_public_event_shares_totals_and_public_names_only(self):
+    def test_public_event_shares_totals_and_public_names_and_titles_only(self):
         poll = dict(POLL, required_participants=3)
         first = dict(INVITE, role='student', poll=poll, revision=seminar.event_revision(poll))
         second = dict(first, id='b'*24, name='Bea', email='bea@example.com', token_hash=seminar.digest('B'*43))
@@ -187,13 +187,13 @@ class StoreTests(unittest.TestCase):
         self.store.respond(dict(RESPONSE, revision=first['revision'], comment='Private note'))
         self.store.respond(dict(RESPONSE, token='B'*43, revision=first['revision'], **{'answer:' + SLOT:'unavailable'}))
         talk = dict(title='Private title', abstract='Private abstract', explainer_url='https://example.org/private', slides_url='')
-        presentations.save(self.store, TOKEN, dict(talk, visibility='public'))
+        presentations.save(self.store, TOKEN, dict(talk, title='Published research update', visibility='public'))
         presentations.save(self.store, 'B'*43, dict(talk, visibility='internal'))
         public = self.store.public_event(POLL)
         self.assertEqual(set(public), {'poll', 'final_event', 'availability_closed', 'totals', 'presentations'})
         self.assertEqual(public['totals'][SLOT], dict(available=1, unavailable=1, unknown=1))
         self.assertEqual(public['totals'][poll['slots'][1]['id']], dict(available=0, unavailable=0, unknown=3))
-        self.assertEqual(public['presentations'], [dict(name='Ada')])
+        self.assertEqual(public['presentations'], [dict(name='Ada', title='Published research update')])
         self.assertIsNone(public['final_event'])
         for private in ('Bea', 'email', 'token_hash', 'Private', 'example.org', 'participant_id', 'updated_at', 'revision'):
             self.assertNotIn(private, json.dumps(public))

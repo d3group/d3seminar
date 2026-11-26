@@ -40,7 +40,7 @@ try {
   await page.getByRole('button', {name:'Add user', exact:true}).click();
   await page.getByLabel('Full name', {exact:true}).fill('Bea Example');
   await page.getByRole('textbox', {name:'Email', exact:true}).fill('bea@example.org');
-  await page.getByLabel('Academic role').selectOption('Professor');
+  await page.getByLabel('Role', {exact:true}).selectOption('Professor');
   await page.getByRole('button', {name:'Save user', exact:true}).click();
   await page.locator('#users-notice').filter({hasText:'User saved.'}).waitFor();
   await page.getByRole('row').filter({hasText:'Bea Example'}).getByText('Draft', {exact:true}).waitFor();

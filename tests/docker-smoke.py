@@ -88,7 +88,7 @@ try:
     pdf = b'%PDF-1.4\n' + b'0' * (1024 * 1024 + 1) + b'\n%%EOF'
     uploaded = request('/api/presentation-upload', pdf, {'Content-Type':'application/pdf', 'X-Invitation-Token':token,
         'X-Event-Id':'seminar-1', 'X-Material-Kind':'slides', 'X-File-Name':'test.pdf', 'X-Presentation-Version':saved['version']})['presentation']
-    assert request('/api/public-presentations', {})['presentations'] == [{'name':'Docker Test'}]
+    assert request('/api/public-presentations', {})['presentations'] == [{'name':'Docker Test', 'title':'Container test talk'}]
 
     def admin(action, **data):
         return request('/api/admin', dict(action=action, event_id='seminar-1', secret=secret, **data))

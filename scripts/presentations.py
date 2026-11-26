@@ -55,12 +55,12 @@ def listing(store, session, viewer_id=None):
         talk = own(session, person['id'])
         if talk and (viewer_id is not None or talk['visibility'] == 'public'):
             presenters = [person, *[eligible[key] for key in talk.get('co_presenter_ids', []) if key in eligible]]
-            row = dict(name=' & '.join(presenter['name'] for presenter in presenters))
+            row = dict(name=' & '.join(presenter['name'] for presenter in presenters), title=talk['title'])
             if viewer_id is not None:
                 row['presenters'] = [{key:presenter[key] for key in ('id', 'name', 'email')} for presenter in presenters]
                 row['participant_id'] = person['id']
                 row['email'] = person['email']
-                row.update({key:talk[key] for key in ('title', 'abstract', 'visibility', 'status', 'presentation_minutes', 'questions_minutes', 'explainer_url', 'slides_url', 'files')})
+                row.update({key:talk[key] for key in ('abstract', 'visibility', 'status', 'presentation_minutes', 'questions_minutes', 'explainer_url', 'slides_url', 'files')})
                 row['mine'] = viewer_id in [presenter['id'] for presenter in presenters]
             result.append(row)
     return result

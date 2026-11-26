@@ -12,7 +12,7 @@ from models import User
 import seminar
 
 FIELDS = ['name', 'email', 'role', 'id', 'token', 'role_status']
-ROLES = {'Professor', 'PhD', 'Postdoc', 'Research assistant', 'Associated member', 'Unconfirmed'}
+ROLES = {'Professor', 'PhD', 'Postdoc', 'Research assistant', 'Associated member', 'Secretary', 'Unconfirmed'}
 ROLE_STATUSES = {'confirmed', 'inferred', 'unconfirmed'}
 
 
@@ -80,7 +80,7 @@ def save(organizer, data, version, actor_token=None):
         raise ValueError('Enter a valid email address.')
     address = seminar.email_address(address) if address else None
     if role not in ROLES or any(type(data.get(key)) is not bool for key in ('is_organizer', 'is_archived')):
-        raise ValueError('Choose an academic role and organizer permissions.')
+        raise ValueError('Choose a role and organizer permissions.')
     events = data.get('events')
     if not isinstance(events, list) or any(not isinstance(e, str) or e not in organizer.stores for e in events) or len(set(events)) != len(events):
         raise ValueError('Choose valid events for this participant.')
@@ -129,8 +129,8 @@ def save(organizer, data, version, actor_token=None):
             if not old and not active:
                 continue
             state = connection.exec_driver_sql(f'SELECT data FROM {schema}.poll_state WHERE id=1').scalar()
-            if state and json.loads(state).get('final_event') and active != bool(old and old['active']) and not archived:
-                raise ValueError('Event membership cannot change after its date is finalized.')
+            if state and json.loads(state).get('final_event') and old and old['active'] and not active and not archived:
+                raise ValueError('Participants cannot leave a finalized event unless their user is archived.')
             config = seminar.event_config(organizer.config, event_id)
             poll = next((r['poll'] for r in records if r['active']), seminar.poll_data(config))
             record = old or dict(id=user.id, poll=poll, revision=seminar.event_revision(poll), site_url=config['site_url'],
@@ -197,7 +197,7 @@ def stage(csv_file, database):
                     else:
                         unnamed_addresses.add(row['name'])
                     if row['role'] not in ROLES:
-                        raise ValueError(f'Row {index}: choose a supported academic role.')
+                        raise ValueError(f'Row {index}: choose a supported role.')
                     row['role_status'] = row['role_status'] or 'unconfirmed'
                     if row['role_status'] not in ROLE_STATUSES:
                         raise ValueError(f'Row {index}: invalid role status.')

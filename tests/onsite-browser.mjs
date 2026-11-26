@@ -99,7 +99,8 @@ try {
   assert.ok(await card.locator('button.calendar-date:disabled').count() > 0);
   await card.locator('button.calendar-date:enabled').first().click();
   await card.getByText('1 of 1 available', {exact:true}).waitFor();
-  assert.equal(await card.locator('.calendar-response-form, .vote-people, .vote-ring').count(), 0);
+  assert.equal(await card.locator('.calendar-response-form, .vote-people').count(), 0);
+  assert.ok(await card.locator('.vote-ring.vote-public').count() > 0);
   await page.route('**/config.json', async route => {
     const response = await route.fetch();
     const config = await response.json();

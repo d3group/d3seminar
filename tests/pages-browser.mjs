@@ -70,6 +70,38 @@ try {
     assert.deepEqual(apiRequests, []);
     await preview.close();
   }
+  const publicResponses = await browser.newPage({viewport:{width:390, height:844}});
+  await publicResponses.clock.setFixedTime(new Date('2026-10-01T12:00:00Z'));
+  const publicRequests = [];
+  publicResponses.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) publicRequests.push(new URL(request.url()).pathname);
+  });
+  let publicConfirmed = false;
+  await publicResponses.route(details.api + 'api/public-event', async route => {
+    const response = await route.fetch(), data = await response.json();
+    data.totals = Object.fromEntries(data.poll.slots.map(slot => [slot.id, {available:2, unavailable:1, unknown:1}]));
+    if (publicConfirmed) data.final_event = {slot_id:data.poll.slots[0].id, start:data.poll.slots[0].start, end:data.poll.slots[0].end};
+    await route.fulfill({response, json:data});
+  });
+  for (publicConfirmed of [false, true]) {
+    await publicResponses.goto(details.base);
+    const card = publicResponses.locator('[data-event="seminar-1"]');
+    const date = card.locator('button.calendar-date:not(:disabled)').first();
+    await date.locator('.vote-public').waitFor({state:'attached'});
+    assert.equal(await date.locator('.vote-available').count(), 2);
+    assert.equal(await date.locator('.vote-unavailable').count(), 1);
+    assert.equal(await date.locator('.vote-unknown').count(), 1);
+    await date.click();
+    await card.getByRole('heading', {name:'Anonymous responses', exact:true}).waitFor();
+    assert.equal(await card.locator('.votes-count').textContent(), '2 of 4 available');
+    assert.deepEqual(await card.locator('.vote-breakdown dd').allTextContents(), ['2', '1', '1']);
+    assert.equal(await card.locator('.vote-people, input, textarea').count(), 0);
+    assert.doesNotMatch(await card.textContent(), /Browser Test|Professor Test|@example/);
+    assert.equal(await publicResponses.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await publicResponses.screenshot({path:`test-results/public-anonymous-responses-${publicConfirmed ? 'confirmed' : 'proposed'}.png`, fullPage:true});
+  }
+  assert.equal(publicRequests.some(path => path.includes('invitation') || path.includes('respond')), false);
+  await publicResponses.close();
   const progressPreview = await browser.newPage();
   await progressPreview.clock.setFixedTime(new Date('2026-10-01T12:00:00Z'));
   let preferenceState = 'partial';

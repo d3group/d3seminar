@@ -22,7 +22,7 @@ function renderAgendaPreview(container, event, talks = null, invited = false) {
       const preview = element('p', '', 'agenda-preview-talk');
       const names = talk.presenters?.map(person => person.name) || talk.name.split(' & ');
       preview.append(element('strong', names.map(name => name.trim().split(/\s+/)[0]).join(' & ')));
-      if (invited) preview.append(element('span', ' · ' + talk.title));
+      if (talk.title) preview.append(element('span', ' · ' + talk.title));
       container.append(preview);
     }
   } else if (talks !== null) container.append(element('p', `No ${invited ? '' : 'public '}talks yet`, 'agenda-preview-empty'));

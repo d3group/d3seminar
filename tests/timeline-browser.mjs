@@ -60,13 +60,15 @@ try {
     await page.setViewportSize({width, height:844});
     await shown(width === 390 ? ['seminar-1'] : ['seminar-1', 'seminar-2']);
     const date = first.locator('button.calendar-date').first();
-    const small = await date.boundingBox();
+    const smallWidth = await page.waitForFunction(() =>
+      document.querySelector('[data-event="seminar-1"] button.calendar-date')?.getBoundingClientRect().width || false
+    ).then(value => value.jsonValue());
     await date.click();
     await page.locator('#availability-calendar .calendar-month').waitFor();
     assert.equal(new URL(page.url()).pathname.split('/').at(-1), 'event.html');
     assert.equal(new URL(page.url()).searchParams.get('event'), 'seminar-1');
     const large = await page.locator('#availability-calendar button.calendar-date').first().boundingBox();
-    assert.ok(large.width > small.width);
+    assert.ok(large.width > smallWidth);
     assert.equal(await page.locator('.selected-date-option').count(), 1);
     const cards = await page.locator('#poll-options .poll-option').evaluateAll(nodes => nodes.map(node => ({y:node.getBoundingClientRect().y, width:node.clientWidth, content:node.scrollWidth})));
     if (width === 1440) assert.equal(new Set(cards.slice(0, 4).map(card => card.y)).size, 1);
@@ -201,7 +203,9 @@ try {
   await page.goto(details.base);
   await first.locator('.agenda-preview-talk').nth(1).waitFor();
   await assertClosedCalendar(first.locator('.event-calendar'));
-  assert.doesNotMatch(await first.locator('.agenda-preview').textContent(), /First proposal|Second proposal|example.com/);
+  assert.match(await first.locator('.agenda-preview').textContent(), /First proposal/);
+  assert.match(await first.locator('.agenda-preview').textContent(), /Second proposal/);
+  assert.doesNotMatch(await first.locator('.agenda-preview').textContent(), /example.com/);
   // Archive November after moving its talks; saved votes and old invitation links survive.
   let source = await api('invitation', {token, event_id, include_presentations:true});
   for (const talk of [...source.presentations]) {

@@ -70,14 +70,14 @@
         <h3 id="user-form-heading">Add user</h3>
         <label for="user-name">Full name</label><input id="user-name" required maxlength="120" autocomplete="off">
         <label for="user-email">Email</label><input id="user-email" type="email" autocomplete="off"><small>An email is required when joining an event.</small>
-        <label for="user-role">Academic role</label><select id="user-role"><option>PhD</option><option>Professor</option><option>Postdoc</option><option>Research assistant</option><option>Associated member</option><option>Unconfirmed</option></select>
+        <label for="user-role">Role</label><select id="user-role"><option>PhD</option><option>Professor</option><option>Postdoc</option><option>Research assistant</option><option>Associated member</option><option>Secretary</option><option>Unconfirmed</option></select>
         <fieldset id="user-events"><legend>Events</legend><p class="admin-help">Leave all unchecked to keep this person as a draft.</p></fieldset>
         <label class="consent"><input id="user-organizer" type="checkbox">Organizer access</label>
         <p class="admin-help">Organizers manage users, event dates, running orders and the email queue. Talk details stay with their authors. Keep at least one organizer.</p>
         <div class="save-actions"><button class="primary" type="submit">Save user</button><button class="text-button" id="cancel-user" type="button">Cancel</button><button class="text-button danger" id="remove-user" type="button">Remove user</button></div>
       </form>
       <div class="save-actions"><p id="users-count"></p><label class="consent"><input id="show-removed" type="checkbox">Show removed users</label><button id="refresh-users" type="button" class="text-button">Refresh users</button></div>
-      <div class="table-scroll"><table class="users-table"><caption class="sr-only">Private user roster</caption><thead><tr><th scope="col">Person</th><th scope="col">Academic role</th><th scope="col">Access</th><th scope="col">Events</th><th scope="col">Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div>
+      <div class="table-scroll"><table class="users-table"><caption class="sr-only">Private user roster</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Events</th><th scope="col">Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div>
     </section>
     <section id="panel-email" hidden aria-labelledby="email-heading">
       <section class="mail-controls"><h2 id="email-heading">Email</h2>

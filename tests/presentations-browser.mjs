@@ -260,7 +260,7 @@ try {
   await peek.goto(details.base);
   await preview().getByText('Browser', {exact:true}).waitFor();
   assert.match(await preview().textContent(), /1 public talk/);
-  assert.equal(await peek.getByText('Decision-focused learning', {exact:false}).count(), 0);
+  assert.equal(await preview().getByText(' · Decision-focused learning', {exact:true}).count(), 1);
   assert.equal(await peek.getByText('Professor Test', {exact:true}).count(), 0);
   assert.equal(await peek.locator('form input[name="token"]').count(), 0);
   await peek.getByRole('link', {name:'View agenda for Seminar 1', exact:true}).click();
@@ -269,7 +269,7 @@ try {
   await peek.close();
   assert.equal(await visitor.getByText('Professor Test', {exact:true}).count(), 0);
   assert.equal(await visitor.locator('.talk-table').count(), 0);
-  assert.equal(await visitor.getByText('Decision-focused learning', {exact:true}).count(), 0);
+  assert.equal(await visitor.locator('.public-talk-title').getByText('Decision-focused learning', {exact:true}).count(), 1);
   assert.equal(await visitor.getByText('Research perspectives', {exact:true}).count(), 0);
   assert.equal(await visitor.getByText('Onsite research discussion', {exact:true}).count(), 0);
   assert.equal(await visitor.locator('[data-present]').count(), 0);
@@ -281,7 +281,7 @@ try {
   const data = await listing.json();
   assert.equal(listing.status(), 200);
   assert.deepEqual(Object.keys(data).sort(), ['ok', 'presentations']);
-  assert.deepEqual(data.presentations, [{name:'Browser Test'}]);
+  assert.deepEqual(data.presentations, [{name:'Browser Test', title:'Decision-focused learning'}]);
   const privateResponse = await page.request.post(details.base + 'api/invitation', {data:{event_id:'seminar-1', token:'T'.repeat(43), include_presentations:true}});
   const privateTalk = (await privateResponse.json()).presentation;
   assert.equal(privateTalk.title, 'Decision-focused learning');
@@ -384,10 +384,10 @@ try {
   assert.equal(await page.locator('#talk-title').inputValue(), 'A joint research update');
   assert.match(await page.locator('#slides-current').textContent(), /joint.pdf/);
   const publicJoint = await page.request.post(details.api + 'api/public-presentations', {data:{event_id:'seminar-3'}});
-  assert.deepEqual((await publicJoint.json()).presentations, [{name:'Browser Test & Professor Test'}]);
+  assert.deepEqual((await publicJoint.json()).presentations, [{name:'Browser Test & Professor Test', title:'A joint research update'}]);
   await partner.close();
   assert.deepEqual(errors, []);
-  console.log('Presentation checks passed: persistent save confirmation, author timings and totals, event cards, draft recovery, upload failures, private editing, public names only, protected files and mobile layout.');
+  console.log('Presentation checks passed: persistent save confirmation, author timings and totals, event cards, draft recovery, upload failures, private editing, public names and titles only, protected files and mobile layout.');
 } finally {
   await browser?.close(); fixture.kill('SIGINT');
 }

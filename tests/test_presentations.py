@@ -64,7 +64,7 @@ class PresentationTests(unittest.TestCase):
         self.assertTrue(invitation['presentations'][0]['mine'])
         self.assertEqual([p['name'] for p in invitation['presentations'][0]['presenters']], ['Ada', 'Bea'])
         with self.store.session() as session:
-            self.assertEqual(presentations.listing(self.store, session), [{'name':'Ada & Bea'}])
+            self.assertEqual(presentations.listing(self.store, session), [{'name':'Ada & Bea', 'title':self.talk['title']}])
         for operation in (
             lambda: presentations.save(self.store, 'C'*43, self.talk, saved['version'], participant_id=owner_id),
             lambda: presentations.save(self.store, 'C'*43, {}, saved['version'], remove=True, participant_id=owner_id),
@@ -177,7 +177,7 @@ class PresentationTests(unittest.TestCase):
         presentations.save(self.store, 'C'*43, dict(self.talk, title='Unpublished idea'))
         listing = public_talks()
         self.assertEqual([row['name'] for row in listing], ['Ada'])
-        self.assertEqual(listing, [{'name':'Ada'}])
+        self.assertEqual(listing, [{'name':'Ada', 'title':self.talk['title']}])
         for token in (None, '', 'X'*43):
             with self.subTest(token=token), self.assertRaises(ValueError):
                 presentations.material(self.store, token, file_id)

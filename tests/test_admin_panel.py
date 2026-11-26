@@ -132,6 +132,19 @@ class AdminPanelTests(unittest.TestCase):
         self.assertEqual(self.api('users').status_code, 403)
         self.assertEqual(self.api('users', token=token).status_code, 200)
 
+    def test_secretary_role_preserves_participant_access_without_admin_or_phd_nudges(self):
+        result = self.save(dict(name='Secretary Example', email='secretary@example.org', role='Secretary',
+                               is_organizer=False, is_archived=False, events=['seminar-1']))
+        self.assertEqual(result.status_code, 200, result.json)
+        person = next(p for p in self.roster()['users'] if p['id'] == result.json['user_id'])
+        self.assertEqual(person['role'], 'Secretary')
+        with self.store.session() as session:
+            token = session.get(User, person['id']).token
+        self.assertEqual(self.store.invitation(token)['role'], 'member')
+        self.assertEqual(self.api('users', token=token).status_code, 403)
+        plan = self.service.organizer.preview_mail('seminar-1', 'present')
+        self.assertNotIn(person['id'], [row['id'] for row in plan['messages']])
+
     def test_disabled_options_preserve_choices_and_reject_stale_form_edits(self):
         invite = self.store.invitation('A'*43)
         slots = invite['poll']['slots']
@@ -237,7 +250,8 @@ class AdminPanelTests(unittest.TestCase):
         final_store = self.service.stores['onsite']
         with final_store.session(write=True) as session:
             final_store.write_state(session, {'final_event':{'start':'2027-04-12T09:00:00+02:00'}})
-        self.assertEqual(self.save(new, events=list(self.service.stores)).status_code, 400)
+        existing = before['users'][0]
+        self.assertEqual(self.save(existing, name='Should roll back', events=['seminar-1']).status_code, 400)
         self.assertEqual(self.roster()['users'], before['users'])
         self.assertEqual(self.store.dashboard()['registered'], 1)
         with final_store.session(write=True) as session:
@@ -248,6 +262,30 @@ class AdminPanelTests(unittest.TestCase):
         before = self.roster()
         self.assertEqual(self.save(new, events=list(self.service.stores)).status_code, 400)
         self.assertEqual(self.roster()['users'], before['users'])
+
+    def test_new_member_can_join_confirmed_events_without_changing_saved_data(self):
+        store = self.service.stores['seminar-2']
+        invitation = store.invitation('A'*43)
+        chosen = invitation['poll']['slots'][0]['id']
+        store.respond(dict(token='A'*43, revision=invitation['revision'], response_version=invitation['response_version'],
+                           **{'answer:' + chosen:'available'}))
+        presentations.save(store, 'A'*43, dict(title='Existing talk'))
+        self.assertEqual(self.api('finalize', event_id='seminar-2', slot_id=chosen,
+                                  snapshot=store.dashboard()['snapshot'], organizer_confirmed=True).status_code, 200)
+        original = store.invitation('A'*43, include_presentations=True)
+        result = self.save(dict(name='New Member', email='new@example.org', role='PhD', is_organizer=False,
+                               is_archived=False, events=['seminar-2', 'onsite']))
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(store.invitation('A'*43, include_presentations=True)['presentations'], original['presentations'])
+        for field in ('answers', 'state', 'revision', 'response_version'):
+            self.assertEqual(store.invitation('A'*43)[field], original[field])
+        with self.store.session() as session:
+            token = session.get(User, result.json['user_id']).token
+        new_invitation = store.invitation(token)
+        self.assertEqual(new_invitation['role'], 'student')
+        self.assertEqual(new_invitation['answers'], {})
+        self.assertEqual(new_invitation['state'], original['state'])
+        self.assertTrue(self.service.stores['onsite'].invitation(token))
 
     def test_email_preview_queue_and_local_delivery(self):
         draft = self.api('email_draft', kind='invite', mail_event='next').json

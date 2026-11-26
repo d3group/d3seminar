@@ -5,10 +5,14 @@ function answerFor(person, slot) {
   const answer = person.answers[slot.id || slot.slot_id];
   return ['available', 'unavailable'].includes(answer) ? answer : 'unknown';
 }
-function voteRing(people, slots) {
+function ringSvg() {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 60 60'); svg.setAttribute('aria-hidden', 'true');
   svg.classList.add('vote-ring');
+  return svg;
+}
+function voteRing(people, slots) {
+  const svg = ringSvg();
   for (const ring of participantRings(people)) {
     const group = document.createElementNS(svg.namespaceURI, 'g');
     group.classList.add('vote-group', 'vote-' + ring.role);
@@ -26,6 +30,24 @@ function voteRing(people, slots) {
     });
     svg.append(group);
   }
+  return svg;
+}
+function anonymousVoteRing(slots, totals) {
+  const svg = ringSvg(); svg.classList.add('vote-public');
+  // Each onsite option has its own band. Counts never imply identities across dates.
+  slots.forEach((slot, band) => {
+    const counts = totals[slot.id || slot.slot_id];
+    const ring = {capacity:counts.available + counts.unavailable + counts.unknown, radius:[22, 29]};
+    let index = 0;
+    for (const answer of ['available', 'unknown', 'unavailable']) {
+      for (let count = 0; count < counts[answer]; count++, index++) {
+        const mark = document.createElementNS(svg.namespaceURI, 'path');
+        mark.setAttribute('d', ringArc(ring, index, band, slots.length).path);
+        mark.classList.add('vote-mark', 'vote-' + answer);
+        svg.append(mark);
+      }
+    }
+  });
   return svg;
 }
 export function renderCalendar(container, event, {confirmed = false, confirmedSlotId = null, closed = false, disabledSlotIds = [], people = null, totals = null, onSelect = null, openDate = null, responseContainer = null, onInspect = () => {}} = {}) {
@@ -83,7 +105,7 @@ export function renderCalendar(container, event, {confirmed = false, confirmedSl
     const close = element('button', 'Close', 'text-button'); close.type = 'button';
     close.setAttribute('aria-label', 'Close responses for ' + event.name);
     close.addEventListener('click', closeVotes);
-    header.append(element('h4', 'Responses'), close); panel.append(header);
+    header.append(element('h4', people ? 'Responses' : 'Anonymous responses'), close); panel.append(header);
     onInspect(slots);
     for (const slot of slots) {
       panel.append(element('p', slotLabel(slot, event.timezone, event.daily_hours), 'votes-slot'));
@@ -169,6 +191,7 @@ export function renderCalendar(container, event, {confirmed = false, confirmedSl
             const label = `${standingNames[state]}: ${slots.map(slot => slotLabel(slot, event.timezone, event.daily_hours)).join('; ')}`;
             date.setAttribute('aria-label', `${day} ${monthLabel}. ${dayNote ? dayNote + '. ' : ''}${label}. ${unavailable ? 'Availability closed for' : onSelect ? 'Enter availability for' : canInspect ? 'Show responses for' : 'View'} ${event.name}.`);
             if (people) date.append(voteRing(people, slots));
+            else if (totals) date.append(anonymousVoteRing(slots, totals));
             if (!unavailable && (canInspect || onSelect)) {
               date.dataset.selection = key;
               date.type = 'button';
@@ -214,7 +237,7 @@ export function renderCalendar(container, event, {confirmed = false, confirmedSl
     table.append(caption, head, body); container.append(table);
   }
   if (confirmed) container.append(element('p', 'Confirmed dates', 'calendar-note date-confirmed'));
-  if (people) {
+  if (people || totals) {
     const legend = element('ul', '', 'vote-key');
     const states = ['available', 'unavailable', 'unknown'];
     for (const state of states) {

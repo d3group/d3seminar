@@ -83,7 +83,8 @@ class PermissionTests(unittest.TestCase):
             for key, original in self.talks.items():
                 self.assertEqual(presentations.own(session, key*24), original)
         public = self.api('public-event', token='')
-        self.assertEqual(public.json['presentations'], [{'name':'Bea Example'}, {'name':'Ada Lovelace'}])
+        self.assertEqual(public.json['presentations'], [{'name':'Bea Example', 'title':self.talks['b']['title']},
+                                                       {'name':'Ada Lovelace', 'title':self.talks['a']['title']}])
         self.assertNotIn('is_organizer', public.json)
 
     def test_organizer_cannot_edit_or_withdraw_another_authors_talk(self):
