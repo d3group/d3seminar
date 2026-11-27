@@ -251,6 +251,9 @@ class Organizer:
         config = seminar.event_config(self.config, event_id)
         calendars = []
         for entry in self.config['events']:
+            # A confirmation/update concerns only the selected event.
+            if kind == 'confirm' and entry['id'] != event_id:
+                continue
             if entry['id'] != event_id and not (config.get('kind') == entry.get('kind') == 'seminar'):
                 continue
             dashboard = self.stores[entry['id']].dashboard()

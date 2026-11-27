@@ -206,13 +206,32 @@ class MailerTests(unittest.TestCase):
         self.assertEqual(part.get_content_type(), 'text/calendar')
         self.assertIsNotNone(mail['Message-ID'])
 
+    def test_confirmation_only_includes_selected_event_when_other_dates_are_confirmed(self):
+        for event_id in ('seminar-1', 'seminar-2'):
+            store = self.server.d3_app.stores[event_id]
+            with store.session(write=True) as session:
+                poll = store.dashboard(session)['poll']
+                store.write_state(session, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-01T12:34:56+00:00'))
+        for event_id in ('seminar-1', 'seminar-2'):
+            plan = mailer.api(self.settings, 'preview_mail', mail_event=event_id, kind='confirm')
+            event = self.server.d3_app.stores[event_id].dashboard()['state']['final_event']
+            expected_uid = 'UID:' + event['campaign_id'] + '@d3seminar'
+            for row in plan['messages']:
+                self.assertEqual(len(row['attachments']), 1)
+                self.assertIn(expected_uid, row['attachments'][0]['content'])
+                self.assertEqual(len(mailer.messages(plan, row)), 2)
+            draft = mailer.api(self.settings, 'email_draft', mail_event=event_id, kind='confirm')
+            example = mailer.api(self.settings, 'email_example', mail_event=event_id, kind='confirm',
+                                 subject=draft['subject'], body=draft['body'])
+            self.assertEqual(len(example['attachments']), 1)
+
     def test_calendar_requests_send_separately_and_partial_failure_is_not_retried(self):
         for event_id in ('seminar-1', 'seminar-2'):
             store = self.server.d3_app.stores[event_id]
             with store.session(write=True) as session:
                 poll = store.dashboard(session)['poll']
                 store.write_state(session, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-01T12:34:56+00:00'))
-        plan = self.preview('confirm')
+        plan = self.preview('invite')
         row = plan['messages'][0]
         with self.assertRaisesRegex(ValueError, 'own email'):
             mailer.message(plan, row)
@@ -242,15 +261,15 @@ class MailerTests(unittest.TestCase):
             client = smtp.return_value.__enter__.return_value
             client.send_message.side_effect = [None, None, TimeoutError('Uncertain calendar delivery')]
             with self.assertRaises(TimeoutError):
-                mailer.run(self.settings, self.root/'mail', 'confirm', send=True)
+                mailer.run(self.settings, self.root/'mail', 'invite', send=True)
         receipts = list((self.root/'mail/outbox').glob('*-delivery.json'))
         self.assertEqual(len(receipts), 1)
         self.assertEqual([part['status'] for part in json.loads(receipts[0].read_text())], ['accepted', 'accepted', 'attempted'])
-        self.assertNotIn(row['id'], [person['id'] for person in self.preview('confirm')['messages']])
+        self.assertNotIn(row['id'], [person['id'] for person in self.preview('invite')['messages']])
         with patch.object(mailer.getpass, 'getpass', return_value='local-only'), patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
-            mailer.run(self.settings, self.root/'mail', 'confirm', send=True)
+            mailer.run(self.settings, self.root/'mail', 'invite', send=True)
             self.assertTrue(all(call.kwargs['to_addrs'] != [row['to']] for call in smtp.return_value.__enter__.return_value.send_message.call_args_list))
-        self.assertEqual(self.preview('confirm')['messages'], [])
+        self.assertEqual(self.preview('invite')['messages'], [])
 
     def test_clients_reject_redirects_without_contacting_the_destination(self):
         visited = []

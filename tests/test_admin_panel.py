@@ -56,7 +56,7 @@ class AdminPanelTests(unittest.TestCase):
         payload = {key:person[key] for key in ('id', 'name', 'email', 'role', 'is_organizer', 'is_archived', 'events') if key in person}
         return self.api('save_user', user=dict(payload, **changes), version=self.roster()['version'])
 
-    def test_organizer_confirmation_preserves_responses_and_attaches_both_meetings(self):
+    def test_organizer_confirmation_preserves_responses_and_limits_calendar_updates(self):
         from email import policy
         from email.parser import BytesParser
 
@@ -85,14 +85,14 @@ class AdminPanelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'finalized'):
                 store.respond(dict(token='A'*43, partial='true', revision=invite['revision'], **{'answer:' + chosen:'available'}))
 
-        for kind in ('invite', 'confirm'):
+        for kind, event_ids in [('invite', ('seminar-2', 'seminar-3')), ('confirm', ('seminar-2',))]:
             plan = self.service.organizer.preview_mail('seminar-2', kind)
             row = plan['messages'][0]
-            self.assertEqual(len(row['attachments']), 2)
+            self.assertEqual(len(row['attachments']), len(event_ids))
             self.assertNotIn('Please set your preferences', row['body'])
-            expected_events = [self.service.stores[event_id].dashboard()['state']['final_event'] for event_id in ('seminar-2', 'seminar-3')]
+            expected_events = [self.service.stores[event_id].dashboard()['state']['final_event'] for event_id in event_ids]
             outgoing = mailer.messages(plan, row)
-            self.assertEqual(len(outgoing), 3)
+            self.assertEqual(len(outgoing), 1 + len(event_ids))
             self.assertFalse(any(part.get_content_type() == 'text/calendar' for part in outgoing[0].walk()))
             for request, event in zip(outgoing[1:], expected_events, strict=True):
                 mail = BytesParser(policy=policy.default).parsebytes(request.as_bytes())
