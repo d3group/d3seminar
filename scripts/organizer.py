@@ -295,10 +295,13 @@ class Organizer:
                             planned.add(person['email'])
         saved = draft(self, event_id, kind)
         audience = saved['audience']
+        excluded = set(saved.get('excluded_participant_ids', []))
         template = {key:saved[key] for key in ('subject', 'body')}
         calendars = self.confirmed_calendars(event_id, kind)
         messages = []
         for invite in invitations:
+            if invite['id'] in excluded:
+                continue
             if audience == 'professors' and responses.get(invite['id'], {}).get('role') != 'professor':
                 continue
             key = seminar.eligible(invite, responses.get(invite['id']), kind, dashboard['state'])

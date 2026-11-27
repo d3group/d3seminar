@@ -173,6 +173,21 @@ class MailerTests(unittest.TestCase):
         row = plan['messages'][0]
         self.assertTrue(mailer.api(self.settings, 'claim_mail', event_id='seminar-1', kind='confirm', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')['claimed'])
 
+    def test_draft_recipient_exclusions_survive_edits_and_apply_to_preview(self):
+        from models import MailDraft
+        draft = mailer.api(self.settings, 'email_draft', mail_event='seminar-1', kind='invite')
+        with self.server.d3_app.store.session(write=True) as session:
+            session.merge(MailDraft(id='seminar-1:invite', data={
+                'subject':draft['subject'], 'body':draft['body'], 'audience':'all',
+                'excluded_participant_ids':['b'*24]}))
+        draft = mailer.api(self.settings, 'email_draft', mail_event='seminar-1', kind='invite')
+        self.assertEqual([row['name'] for row in self.preview('invite')['messages']], ['Ada', 'Cora'])
+        mailer.api(self.settings, 'save_email_draft', mail_event='seminar-1', kind='invite',
+                   subject=draft['subject'], body=draft['body'] + '\nUpdated wording.',
+                   audience='all', version=draft['version'])
+        self.assertEqual([row['name'] for row in self.preview('invite')['messages']], ['Ada', 'Cora'])
+        self.assertEqual(len(self.server.d3_app.store.responses()), 3)
+
     def test_both_clients_report_invalid_and_unsuccessful_api_responses(self):
         def reply(environ, start_response):
             start_response(status, [('Content-Type', 'application/json')])

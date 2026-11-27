@@ -38,6 +38,8 @@ def save_draft(organizer, event_id, kind, content, version, audience=None):
         if not isinstance(audience, str) or audience not in AUDIENCES:
             raise ValueError('Choose Everyone or Professors only as the email audience.')
         data = dict(content, audience=audience, updated_at=seminar.now())
+        if current.get('excluded_participant_ids'):
+            data['excluded_participant_ids'] = current['excluded_participant_ids']
         with organizer.stores['seminar-1'].session(write=True) as session:
             session.merge(MailDraft(id=current['event_id'] + ':' + kind, data=data))
         return draft(organizer, current['event_id'], kind)

@@ -219,6 +219,9 @@ def calendar_bytes(event, created_at=None, organizer=None, attendee=None):
     def escape(value):
         return value.replace('\\', '\\\\').replace('\r', '').replace('\n', '\\n').replace(',', '\\,').replace(';', '\\;')
     sessions = calendar_sessions(event)
+    rsvp = event.get('calendar_rsvp', True)
+    if not isinstance(rsvp, bool):
+        raise ValueError('Calendar RSVP must be true or false.')
     lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//D3//Seminar//EN']
     if organizer and attendee:
         if len(sessions) != 1:
@@ -233,7 +236,7 @@ def calendar_bytes(event, created_at=None, organizer=None, attendee=None):
             lines.append(f'LOCATION:{escape(event["location"])}')
         if organizer and attendee:
             lines.extend([f'ORGANIZER:mailto:{email_address(organizer)}',
-                          f'ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:{email_address(attendee)}',
+                          f'ATTENDEE;RSVP={str(rsvp).upper()};PARTSTAT=NEEDS-ACTION:mailto:{email_address(attendee)}',
                           f'SEQUENCE:{event.get("calendar_sequence", 0)}', 'TRANSP:OPAQUE'])
         programme = event.get('programme', {})
         description = '\n'.join(programme[key] for key in ('topic', 'presenters', 'agenda') if programme.get(key))

@@ -134,6 +134,21 @@ class SeminarTests(unittest.TestCase):
         self.assertNotIn('**', mail['body'])
         self.assertIn('>Open your personal invitation</a>', mail['html'])
 
+    def test_calendar_update_can_disable_rsvp_without_changing_meeting_identity(self):
+        event = seminar.event_data(CONFIG, CONFIG['slots'][0])
+        original = seminar.calendar_bytes(event, organizer='organizer@example.com', attendee=ADDRESS).decode()
+        updated = seminar.calendar_bytes(dict(event, calendar_rsvp=False, calendar_sequence=2),
+                                         organizer='organizer@example.com', attendee=ADDRESS).decode()
+        self.assertIn('METHOD:REQUEST', updated)
+        self.assertIn('ATTENDEE;RSVP=FALSE;PARTSTAT=NEEDS-ACTION:mailto:' + ADDRESS, updated)
+        self.assertNotIn('RSVP=TRUE', updated)
+        self.assertIn('SEQUENCE:2', updated)
+        self.assertEqual([line for line in original.splitlines() if line.startswith(('UID:', 'DTSTART:', 'DTEND:'))],
+                         [line for line in updated.splitlines() if line.startswith(('UID:', 'DTSTART:', 'DTEND:'))])
+        self.assertIn('RSVP=TRUE', original)
+        with self.assertRaisesRegex(ValueError, 'RSVP'):
+            seminar.calendar_bytes(dict(event, calendar_rsvp='false'))
+
     def test_calendar_buffer_extends_only_the_calendar_once_and_preserves_uid(self):
         event = seminar.event_data(CONFIG, CONFIG['slots'][0])
         buffered = dict(event, calendar_buffer_minutes=15, calendar_sequence=1, calendar_updated_at='2026-11-03T16:00:00+00:00')
