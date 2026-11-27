@@ -125,6 +125,21 @@ class SeminarTests(unittest.TestCase):
         self.assertIn('ORGANIZER:mailto:' + seminar.settings()['sender_email'], attachments[0]['content'])
         self.assertIn('ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:' + ADDRESS, attachments[0]['content'])
 
+    def test_single_meeting_description_contains_personalized_draft(self):
+        config = dict(CONFIG, test_mode=False)
+        event = dict(seminar.event_data(config, config['slots'][0]), location='Room 123', calendar_rsvp=False)
+        draft = dict(subject='Updated seminar', body='Hello {first_name},\n\nUpdated timing:\n{schedule}\n{location}\n\n{presentation_link}\n\n{invitation_link}\n\nBest,\nOrganizers')
+        invite = self.invites()[0]
+        mail = seminar.message_content(config, seminar.settings(), invite, 'confirm', {'final_event':event}, draft=draft)
+        calendar = mail['attachments'][0]['content'].replace('\r\n ', '')
+        self.assertIn('DESCRIPTION:Hello Organizer\\,\\n\\nUpdated timing:', calendar)
+        self.assertIn('Room 123', calendar)
+        self.assertIn('RSVP=FALSE', calendar)
+        self.assertIn('agenda.html?present=seminar-1#token=' + invite['token'], calendar)
+        self.assertIn('event.html?event=seminar-1#token=' + invite['token'], calendar)
+        for field in ('first_name', 'schedule', 'location', 'presentation_link', 'invitation_link'):
+            self.assertNotIn('{' + field + '}', calendar)
+
     def test_email_bold_formatting_keeps_html_escaped_and_plain_text_readable(self):
         draft = dict(subject='Test', body='Please respond by **{deadline}**.\n\n**<script>alert(1)</script>**\n{invitation_link}')
         mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0], 'invite', draft=draft)

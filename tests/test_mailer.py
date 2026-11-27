@@ -234,7 +234,10 @@ class MailerTests(unittest.TestCase):
             for row in plan['messages']:
                 self.assertEqual(len(row['attachments']), 1)
                 self.assertIn(expected_uid, row['attachments'][0]['content'])
-                self.assertEqual(len(mailer.messages(plan, row)), 2)
+                mails = mailer.messages(plan, row)
+                self.assertEqual(len(mails), 2)
+                self.assertEqual(mails[1].get_body(preferencelist=('plain',)).get_content().rstrip(), row['body'].rstrip())
+                self.assertEqual(mails[1].get_body(preferencelist=('html',)).get_content().rstrip(), row['html'].rstrip())
             draft = mailer.api(self.settings, 'email_draft', mail_event=event_id, kind='confirm')
             example = mailer.api(self.settings, 'email_example', mail_event=event_id, kind='confirm',
                                  subject=draft['subject'], body=draft['body'])

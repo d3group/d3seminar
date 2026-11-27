@@ -56,6 +56,8 @@ def messages(plan, row):
         for label, url in part.get('links', []):
             body += '\n\n' + label + ': ' + url
             html_body += '<p><a href="' + html.escape(url, quote=True) + '">' + html.escape(label) + '</a></p>'
+        if len(requests) == 1:
+            body, html_body = row['body'], row['html']
         mails.append(message(plan, dict(row, subject=title + ' · Calendar invitation', body=body,
                                        html=html_body, attachments=[part])))
     return mails
