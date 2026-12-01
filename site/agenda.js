@@ -76,7 +76,6 @@ function materialsCell(event, talk, kind) {
     const button = element('button', kind === 'explainer' && file.mime.startsWith('text/html') ? 'Open explainer' : 'Download ' + kind, 'text-button');
     button.type = 'submit'; button.title = file.name; form.append(button); cell.append(form);
   }
-  if (!cell.childElementCount) cell.append(element('span', 'To follow', 'material-pending'));
   return cell;
 }
 

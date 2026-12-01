@@ -92,6 +92,7 @@ try {
   assert.equal(await firstTable.getByRole('link', {name:'browser-test@example.com', exact:true}).getAttribute('href'), 'mailto:browser-test%40example.com');
   assert.deepEqual(await firstTable.getByRole('columnheader').allTextContents(), ['Presenter', 'Time slot', 'Talk & abstract', 'Slides']);
   assert.equal(await firstTable.locator('.talk-flag.has-explainer').count(), 0);
+  assert.equal(await firstTable.locator('.talk-material').textContent(), '');
   assert.equal(await firstTable.locator('.talk-row .talk-timeslot strong').textContent(), '14:00–14:35');
   assert.equal(await firstTable.locator('.agenda-open-slot .talk-timeslot strong').textContent(), '14:35–16:00');
   assert.match(await firstTable.locator('.agenda-open-slot').textContent(), /Open slot.*85 min available/);

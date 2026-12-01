@@ -603,6 +603,7 @@ td.unavailable { color: #8e4033; }
   .talk-table tbody th, .talk-description, .talk-timeslot { grid-column: 1 / -1; }
   .talk-table .agenda-open-slot > th { display: none; }
   .talk-table tbody th::before, .talk-material::before, .talk-timeslot::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-bottom: 3px; }
+  .talk-table tbody td.talk-material:empty { display: none; }
   .university-logo { width: min(120px, 34vw); }
   .d3-logo { width: min(165px, 45vw); }
   h1 { font-size: 28px; }
