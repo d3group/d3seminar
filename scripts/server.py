@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from database import make_engine, transaction, upgrade
-from models import Invitation, PollState, Presentation, history
+from models import Invitation, PollState, Presentation, PresentationFile, MaterialLink, history
 
 import seminar
 import presentations
@@ -131,6 +131,8 @@ class Store:
             result['participant_id'] = record['id']
             result['presentation'] = presentations.own(session, record['id']) if result['role'] in presentations.PRESENTER_ROLES else {}
             result['presentation_contribution'] = presentations.contribution(session, record['id'])
+            result['presentations_locked'] = presentations.content_locked(self, session)
+            result['presentation_edit_deadline'] = presentations.edit_deadline(self, session)
             if include_presentations:
                 result['presenter_options'] = [{key:person[key] for key in ('id', 'name', 'email')}
                                                for person in sorted(self.records(session), key=lambda person: person['name'].casefold())
@@ -329,7 +331,7 @@ def create_app(service):
     app.config['MAX_CONTENT_LENGTH'] = presentations.MAX_FILE_SIZE
     app.url_map.merge_slashes = False
     allowed_headers = {'content-type', 'accept', 'x-invitation-token', 'x-event-id',
-                       'x-material-kind', 'x-file-name', 'x-presentation-version', 'x-presentation-owner'}
+                       'x-material-kind', 'x-file-name', 'x-presentation-version', 'x-presentation-owner', 'x-material-date', 'x-material-slug'}
 
     @app.before_request
     def check_request():
@@ -414,7 +416,7 @@ def create_app(service):
 
     def presentation_result(store, token):
         current = invitation_result(store, token, include_presentations=True)
-        return dict(ok=True, **{key:current[key] for key in ('presentation', 'presentation_contribution', 'editable_presentations', 'presentations', 'presentation_order_version', 'is_organizer')})
+        return dict(ok=True, **{key:current[key] for key in ('presentation', 'presentation_contribution', 'editable_presentations', 'presentations', 'presentation_order_version', 'is_organizer', 'presentations_locked', 'presentation_edit_deadline')})
 
     @app.get('/health')
     def health():
@@ -437,8 +439,8 @@ def create_app(service):
     def site_file(filename='index.html'):
         filename = 'admin.html' if filename == 'admin' else filename
         allowed = {'index.html', 'event.html', 'home.js', 'calendar.js', 'api.js', 'shared.js', 'about.html', 'about.js',
-                   'agenda.html', 'agenda.js', 'styles.css', 'app.js', 'admin.html', 'admin.js',
-                   'assets/d3.svg', 'assets/uni-wuerzburg.svg', 'assets/agenda-paper.svg'}
+                   'agenda.html', 'agenda.js', 'styles.css', 'app.js', 'admin.html', 'admin.js', 'talk.js', 'talk.css',
+                   'assets/d3.svg', 'assets/uni-wuerzburg.svg', 'assets/agenda-paper.svg', 'assets/favicon.svg'}
         if filename not in allowed:
             abort(404)
         return send_from_directory(seminar.ROOT / 'site', filename, conditional=False, etag=False)
@@ -463,14 +465,57 @@ def create_app(service):
     def unknown_api(unknown):
         abort(404)
 
+    def find_material(path):
+        with service.store.session() as session:
+            file_id = session.scalar(select(MaterialLink.file_id).where(MaterialLink.path == path))
+        if file_id:
+            for event_id, store in service.stores.items():
+                with store.session() as session:
+                    if session.scalar(select(PresentationFile.id).where(PresentationFile.id == file_id)):
+                        return event_id, store, file_id
+        abort(404)
+
+    @app.get('/talks/<day>/<slug>')
+    def talk_page(day, slug):
+        try:
+            path = presentations.material_path(day, slug)
+        except ValueError:
+            abort(404)
+        find_material(path)
+        response = send_from_directory(seminar.ROOT / 'site', 'talk.html', conditional=False, etag=False)
+        response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; frame-src 'self' blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Robots-Tag'] = 'noindex'
+        return response
+
+    @app.get('/api/material-meta')
+    def material_meta():
+        event_id, store, file_id = find_material(request.args.get('path'))
+        event = next((item for item in service.config.get('events', []) if item['id'] == event_id), {})
+        try:
+            meta = presentations.material_meta(store, request.headers.get('X-Invitation-Token'), file_id,
+                                               public=True, event_name=event.get('name', ''))
+        except ValueError:
+            abort(401)
+        return Response(app.json.dumps(dict(ok=True, **meta)), content_type='application/json; charset=utf-8', headers={
+            'Referrer-Policy':'no-referrer', 'X-Robots-Tag':'noindex'})
+
+    @app.get('/api/material')
     @app.post('/api/material')
     def material():
-        data = parameters(form=True)
-        material = presentations.material(event_store(data), data.get('token'), data.get('file_id'))
+        if request.method == 'GET':
+            _, store, file_id = find_material(request.args.get('path'))
+            try:
+                material = presentations.material(store, request.headers.get('X-Invitation-Token'), file_id, public=True)
+            except ValueError:
+                abort(401)
+        else:
+            data = parameters(form=True)
+            material = presentations.material(event_store(data), data.get('token'), data.get('file_id'))
         disposition = 'inline' if material['mime'].startswith('text/html') else 'attachment'
         return Response(material['content'], content_type=material['mime'], headers={
             'Content-Security-Policy':presentations.MATERIAL_POLICY, 'Referrer-Policy':'no-referrer',
-            'Content-Disposition':disposition + "; filename*=UTF-8''" + quote(material['name'], safe='')})
+            'X-Robots-Tag':'noindex', 'Content-Disposition':disposition + "; filename*=UTF-8''" + quote(material['name'], safe='')})
 
     @app.post('/api/presentation-upload')
     def upload():
@@ -478,7 +523,8 @@ def create_app(service):
         token = request.headers.get('X-Invitation-Token')
         presentations.upload(store, token, request.headers.get('X-Material-Kind'),
             unquote(request.headers.get('X-File-Name', '')), request.get_data(), request.headers.get('X-Presentation-Version', ''),
-            participant_id=request.headers.get('X-Presentation-Owner'))
+            participant_id=request.headers.get('X-Presentation-Owner'), catalog=service.store,
+            day=request.headers.get('X-Material-Date'), slug=request.headers.get('X-Material-Slug'))
         return presentation_result(store, token)
 
     @app.post('/api/public-event')
@@ -644,6 +690,7 @@ class Application:
         if not config_file.exists():
             write_config(config_file, config)
         self.organizer = Organizer(config, self.stores, config_file, self.store.database.parent)
+        presentations.ensure_material_links(self.store, self.stores.values())
 
     @property
     def config(self):

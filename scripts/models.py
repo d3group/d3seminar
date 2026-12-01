@@ -56,6 +56,13 @@ class PresentationFile(Base):
     name = mapped_column(Text, nullable=False)
     mime = mapped_column(Text, nullable=False)
     content = mapped_column(LargeBinary, nullable=False, deferred=True)
+    path = mapped_column(Text, nullable=True)
+
+
+class MaterialLink(Base):
+    __tablename__ = 'material_links'
+    path = mapped_column(Text, primary_key=True)
+    file_id = mapped_column(Text, nullable=False, unique=True)
 
 
 class User(Base):

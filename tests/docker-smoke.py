@@ -83,12 +83,12 @@ try:
     with sqlite3.connect(f'file:{data_directory.name}/responses.sqlite3?mode=ro', uri=True) as connection:
         record = json.loads(connection.execute('SELECT data FROM invitations').fetchone()[0])
         assert record['answers'] == {slot:'available'}
-    talk = dict(title='Container test talk', abstract='Private abstract.', visibility='public', presentation_minutes=20, questions_minutes=10)
+    talk = dict(title='Container test talk', abstract='Public abstract.', visibility='public', presentation_minutes=20, questions_minutes=10)
     saved = request('/api/presentation', dict(token=token, presentation=talk))['presentation']
     pdf = b'%PDF-1.4\n' + b'0' * (1024 * 1024 + 1) + b'\n%%EOF'
     uploaded = request('/api/presentation-upload', pdf, {'Content-Type':'application/pdf', 'X-Invitation-Token':token,
         'X-Event-Id':'seminar-1', 'X-Material-Kind':'slides', 'X-File-Name':'test.pdf', 'X-Presentation-Version':saved['version']})['presentation']
-    assert request('/api/public-presentations', {})['presentations'] == [{'name':'Docker Test', 'title':'Container test talk'}]
+    assert request('/api/public-presentations', {})['presentations'] == [{'name':'Docker Test', 'title':'Container test talk', 'abstract':'Public abstract.'}]
 
     def admin(action, **data):
         return request('/api/admin', dict(action=action, event_id='seminar-1', secret=secret, **data))

@@ -1,0 +1,212 @@
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #162638;
+  background: #ffffff;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #ffffff; color: #162638; }
+a { color: #004577; text-underline-offset: 3px; }
+a:hover { color: #002e52; }
+:focus-visible { outline: 2px solid #004577; outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+.talk-topbar {
+  min-height: 52px;
+  padding: 9px 20px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid #d5dfe9;
+  background: #f4f7fb;
+}
+.talk-topbar a { color: #004577; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.talk-topbar span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: #435364;
+}
+button, .pdf-button {
+  background: #ffffff;
+  border: 1px solid #aebed0;
+  border-radius: 3px;
+  padding: 7px 12px;
+  color: #004577;
+  font: 500 13.5px/1.3 inherit;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+button:hover, .pdf-button:hover { background: #f4f7fb; border-color: #004577; }
+
+#copy-status { font-size: 13px; padding: 0 20px; background: #f4f7fb; color: #435364; }
+#copy-status:not(:empty) { padding: 8px 20px; border-bottom: 1px solid #d5dfe9; }
+#share-link { width: calc(100% - 40px); margin: 8px 20px; }
+
+/* Consistent talk header & abstract band at the top of every /talks/ page */
+.talk-header {
+  background: #fdfcf9;
+  border-bottom: 1px solid #d5dfe9;
+  padding: 32px 0 28px;
+}
+.talk-header-inner {
+  width: min(1140px, 90vw);
+  margin: 0 auto;
+}
+.talk-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.talk-meta-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: #435364;
+}
+.talk-date {
+  font-weight: 600;
+  color: #162638;
+  font-variant-numeric: tabular-nums;
+}
+.talk-event::before {
+  content: "·";
+  margin-right: 12px;
+  color: #8b9aa8;
+}
+.talk-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  padding: 2px 9px;
+  border-radius: 20px;
+  border: 1px solid #c5ced8;
+  background: #f4f7fb;
+  color: #435364;
+}
+.talk-badge.is-public {
+  border-color: #b7d2c2;
+  background: #f1f6f3;
+  color: #315e48;
+}
+.talk-brand {
+  display: block;
+  width: 136px;
+  max-width: 34vw;
+  height: auto;
+  flex-shrink: 0;
+}
+.talk-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: clamp(28px, 3.6vw, 42px);
+  line-height: 1.14;
+  letter-spacing: -.018em;
+  color: #162638;
+  margin: 0 0 10px;
+}
+.talk-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0 0 20px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #435364;
+}
+.talk-byline strong {
+  font-weight: 600;
+  color: #162638;
+}
+#talk-timing {
+  font-size: 13px;
+  color: #607080;
+}
+.talk-abstract-block {
+  border-top: 1px solid #dde3e9;
+  padding-top: 16px;
+}
+.talk-abstract-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #607080;
+  margin: 0 0 8px;
+}
+.talk-abstract p {
+  margin: 0 0 10px;
+  font-size: 15.5px;
+  line-height: 1.68;
+  color: #2f3e4e;
+}
+.talk-abstract p:last-child { margin-bottom: 0; }
+.talk-abstract-empty {
+  color: #607080 !important;
+  font-style: italic;
+}
+.pdf-actions {
+  margin-top: 20px;
+}
+.pdf-button {
+  background: #004577;
+  border-color: #004577;
+  color: #ffffff;
+  padding: 9px 16px;
+}
+.pdf-button:hover {
+  background: #003156;
+  border-color: #003156;
+  color: #ffffff;
+}
+
+main#access {
+  max-width: 640px;
+  margin: 56px auto;
+  padding: 0 24px;
+}
+main#access h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: 28px;
+  margin: 0 0 14px;
+}
+label { display: block; margin-bottom: 8px; font-weight: 500; }
+input {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #aebed0;
+  border-radius: 3px;
+  font: inherit;
+}
+p { line-height: 1.58; }
+
+iframe {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 53px);
+  border: 0;
+  background: #ffffff;
+}
+
+@media (max-width: 600px) {
+  .talk-topbar { gap: 10px; padding: 9px 12px; }
+  .talk-topbar span { font-size: 12.5px; }
+  button { font-size: 13px; padding: 6px 10px; }
+  .talk-header { padding: 22px 0 20px; }
+  .talk-brand { width: 112px; }
+  .talk-title { font-size: 26px; }
+  .talk-byline { font-size: 14px; margin-bottom: 16px; }
+  .talk-abstract p { font-size: 14.5px; }
+}

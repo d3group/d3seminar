@@ -5,6 +5,7 @@
   <meta name="referrer" content="strict-origin-when-cross-origin"><meta name="theme-color" content="#ffffff">
   <meta name="description" content="Topics, presenters and meeting plans for the D3 seminars and onsite meeting.">
   <title>Agenda · D3 · WS 26/27</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="stylesheet" href="styles.css"><script type="module" src="agenda.js"></script>
 </head>
 <body>
@@ -29,6 +30,7 @@
         <button id="close-editor" class="text-button" type="button">Back to agenda</button>
       </div>
       <p class="presentation-help">Start with a title. Work in progress is welcome. If you are planning a later contribution, choose that seminar and save a provisional title. The abstract and materials can follow.</p>
+      <p id="talk-edit-window" class="notice" role="status" hidden></p>
       <form id="presentation-form">
         <label for="presentation-event">Event</label>
         <select id="presentation-event" name="event_id"></select>
@@ -82,6 +84,12 @@
               <input id="explainer-url" type="url" placeholder="https://" maxlength="2048">
               <label for="explainer-file">Upload HTML or PDF</label>
               <input id="explainer-file" type="file" accept=".html,.htm,.pdf">
+              <label for="explainer-date">Date in the explainer URL</label>
+              <input id="explainer-date" type="date">
+              <label for="explainer-slug">URL name</label>
+              <input id="explainer-slug" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="my-research-idea" aria-describedby="explainer-path">
+              <p id="explainer-path" class="presentation-help"></p>
+              <p class="presentation-help">The address stays fixed after upload, including when you replace the file or move the talk.</p>
               <p class="presentation-help">HTML files must include their images and scripts.</p>
               <p id="explainer-current" class="material-current"></p>
             </fieldset>
@@ -99,6 +107,7 @@
         <div class="presentation-actions">
           <button id="save-presentation" class="primary" type="submit">Save talk</button>
           <button id="withdraw-presentation" class="text-button" type="button" hidden>Withdraw proposal</button>
+          <button id="publish-presentation" class="primary" type="button" hidden>Make talk and explainer public</button>
         </div>
       </form>
     </section>

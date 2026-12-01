@@ -16,7 +16,7 @@ function voteRing(people, slots) {
   for (const ring of participantRings(people)) {
     const group = document.createElementNS(svg.namespaceURI, 'g');
     group.classList.add('vote-group', 'vote-' + ring.role);
-    orderedRingResponses(ring, slots).forEach(({answers, index}) => {
+    orderedRingResponses(ring, slots).forEach(({person, answers, index}) => {
       const personMarks = document.createElementNS(svg.namespaceURI, 'g'); personMarks.classList.add('vote-person');
       const segments = new Set(answers).size === 1 ? [answers[0]] : answers;
       segments.forEach((answer, segment) => {
@@ -24,6 +24,9 @@ function voteRing(people, slots) {
         const arc = ringArc(ring, index, segment, segments.length);
         mark.setAttribute('d', arc.path);
         mark.classList.add('vote-mark', 'vote-' + answer);
+        const title = document.createElementNS(svg.namespaceURI, 'title');
+        title.textContent = `${person.name} · ${answerNames[answer]}`;
+        mark.append(title);
         personMarks.append(mark);
       });
       group.append(personMarks);

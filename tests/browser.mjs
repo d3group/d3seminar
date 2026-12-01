@@ -537,7 +537,7 @@ try {
   const beforeHover = await votesCard.boundingBox();
   await voteDates.first().locator('.vote-mark').nth(1).hover();
   assert.deepEqual(await votesCard.boundingBox(), beforeHover);
-  assert.equal(await voteDates.first().locator('title').count(), 0);
+  assert.equal(await voteDates.first().locator('title').count(), 20);
   await votesPage.mouse.move(0, 0);
   await votesCard.screenshot({path:root+'test-results/votes-card-desktop.png'});
   await votesPage.locator('[data-event="onsite"]').screenshot({path:root+'test-results/onsite-pairs-desktop.png'});

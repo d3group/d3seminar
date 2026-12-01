@@ -133,6 +133,23 @@ try {
     await progressPreview.goto('about:blank');
     await progressPreview.goto(details.home);
     await progressPreview.locator('#programme-progress').waitFor();
+    if (preferenceState === 'partial') {
+      const card = progressPreview.locator('[data-event="seminar-1"]');
+      const date = card.locator('button.calendar-date:not(:disabled)').first();
+      const person = date.locator('.vote-person .vote-mark').first();
+      assert.equal(await person.locator('title').textContent(), 'Browser Test · Awaiting reply');
+      await date.scrollIntoViewIfNeeded();
+      const before = await card.boundingBox();
+      const size = await date.evaluate(node => node.offsetWidth);
+      await date.hover();
+      await progressPreview.waitForFunction(() => {
+        const date = document.querySelector('[data-event="seminar-1"] button.calendar-date:hover');
+        return date && new DOMMatrix(getComputedStyle(date).transform).a > 1.09;
+      });
+      assert.ok((await date.boundingBox()).width > size * 1.09);
+      assert.deepEqual(await card.boundingBox(), before);
+      await progressPreview.mouse.move(0, 0);
+    }
     const firstDeadline = progressPreview.locator('[data-event="seminar-1"] .event-reply-deadline');
     if (preferenceState === 'partial') {
       assert.match(await firstDeadline.textContent(), /Please set your preferences by/);
@@ -253,7 +270,7 @@ try {
   assert.match(await nudge.textContent(), proposalsSaved);
   await page.goto(details.base + 'agenda.html?present=seminar-1#token=' + 'T'.repeat(43));
   await page.getByLabel('Talk title', {exact:true}).fill('Cross-origin public title');
-  await page.getByLabel('Abstract', {exact:false}).fill('Private abstract, visible only to invitees.');
+  await page.getByLabel('Abstract', {exact:false}).fill('Public abstract, visible to everyone.');
   await page.getByRole('radio', {name:'Public', exact:true}).check();
   const html = '<!doctype html><h1>Private explainer</h1><script>try{document.cookie;document.body.dataset.isolated="no"}catch(e){document.body.dataset.isolated="yes"}</script>';
   await page.locator('#explainer-file').setInputFiles({name:'explainer.html', mimeType:'text/html', buffer:Buffer.from(html)});
@@ -263,10 +280,10 @@ try {
   await page.locator('#presentation-status.success').waitFor();
   await page.getByRole('button', {name:'View in agenda', exact:true}).click();
   const popupPromise = page.context().waitForEvent('page');
-  await page.getByRole('button', {name:'Open explainer', exact:true}).click();
+  await page.getByRole('link', {name:'Open explainer', exact:true}).click();
   const popup = await popupPromise;
-  await popup.getByRole('heading', {name:'Private explainer', exact:true}).waitFor();
-  assert.equal(await popup.locator('body').getAttribute('data-isolated'), 'yes');
+  await popup.frameLocator('#explainer').getByRole('heading', {name:'Private explainer', exact:true}).waitFor();
+  assert.equal(await popup.frameLocator('#explainer').locator('body').getAttribute('data-isolated'), 'yes');
   assert.equal(await popup.evaluate(() => window.opener), null);
   await popup.close();
   const materialResponse = page.context().waitForEvent('response', {predicate:r => r.url().endsWith('/api/material')});
@@ -287,8 +304,10 @@ try {
   await visitor.goto(details.base + 'agenda.html');
   await visitor.getByText('Browser Test', {exact:true}).waitFor();
   await visitor.getByText('Cross-origin public title', {exact:true}).waitFor();
-  assert.doesNotMatch(await visitor.locator('#agenda-list').textContent(), /Private abstract|browser-test@example\.com|Provisional research topic|Onsite research discussion/);
+  await visitor.getByText('Public abstract, visible to everyone.', {exact:true}).waitFor();
+  assert.doesNotMatch(await visitor.locator('#agenda-list').textContent(), /browser-test@example\.com|Provisional research topic|Onsite research discussion/);
   assert.equal(await visitor.getByRole('button', {name:/Open explainer|Download slides/}).count(), 0);
+  assert.equal(await visitor.getByRole('link', {name:'Open explainer', exact:true}).count(), 1);
   assert.equal(await visitor.locator('input:visible, textarea:visible').count(), 0);
   await visitor.goto(details.base);
   await visitor.locator('button.calendar-date').first().click();

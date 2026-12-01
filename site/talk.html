@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>D3 · Explainer</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/talk.css"><script src="/talk.js" defer></script>
+</head>
+<body>
+  <header class="talk-topbar">
+    <a id="agenda-link" href="#">D3 agenda</a>
+    <span id="material-name">Explainer</span>
+    <button id="copy-link" type="button">Copy link</button>
+  </header>
+  <div id="copy-status" role="status" aria-live="polite"></div>
+  <input id="share-link" aria-label="Explainer link to copy" readonly hidden>
+  <section id="talk-header" class="talk-header" aria-labelledby="talk-title" hidden>
+    <div class="talk-header-inner">
+      <div class="talk-meta-row">
+        <div class="talk-meta-left">
+          <time id="talk-date" class="talk-date"></time>
+          <span id="talk-event" class="talk-event" hidden></span>
+          <span id="talk-visibility" class="talk-badge"></span>
+        </div>
+        <img class="talk-brand" src="/assets/d3.svg" alt="D3 · Data Driven Decisions">
+      </div>
+      <h1 id="talk-title" class="talk-title"></h1>
+      <p class="talk-byline"><strong id="talk-presenter"></strong><span id="talk-timing" hidden></span></p>
+      <div id="talk-abstract-block" class="talk-abstract-block">
+        <p class="talk-abstract-label">Abstract</p>
+        <div id="talk-abstract" class="talk-abstract"></div>
+      </div>
+      <div id="pdf-actions" class="pdf-actions" hidden>
+        <a id="pdf-download" class="pdf-button">Download PDF explainer</a>
+      </div>
+    </div>
+  </section>
+  <main id="access">
+    <h1 id="access-title">Opening the explainer…</h1>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="invitation-form" hidden>
+      <label for="invitation">Your personal invitation link</label>
+      <input id="invitation" type="password" autocomplete="off" required aria-describedby="access-help">
+      <p id="access-help">This explainer is internal. Use your own invitation to open it. It is not shared with the uploaded page.</p>
+      <button type="submit">Open explainer</button>
+    </form>
+  </main>
+  <iframe id="explainer" title="Uploaded explainer" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
+  <noscript><p>Enable JavaScript to open this explainer.</p></noscript>
+</body>
+</html>

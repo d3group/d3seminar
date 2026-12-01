@@ -55,6 +55,13 @@ function materialsCell(event, talk, kind) {
   }
   const file = talk.files?.[kind];
   if (file) {
+    if (file.path) {
+      const link = element('a', file.mime.startsWith('text/html') ? 'Open explainer' : 'Open PDF explainer', 'material-download');
+      const url = new URL(file.path, apiUrl('material'));
+      if (token) url.hash = new URLSearchParams({token});
+      link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = file.name;
+      cell.append(link); return cell;
+    }
     const form = element('form', '', 'material-download');
     form.action = apiUrl('material'); form.method = 'post'; form.target = '_blank'; form.rel = 'noopener';
     for (const [name, value] of Object.entries({...(token ? {token} : {}), event_id:event.id, file_id:file.id})) {
@@ -142,7 +149,7 @@ function talkTable(event, talks, finalEvent, organizer) {
       const destination = element('select', '');
       destination.setAttribute('aria-label', `Destination event for ${talk.name}`);
       const prompt = element('option', 'Move to…'); prompt.value = ''; destination.append(prompt);
-      for (const entry of entries.filter(entry => entry.event.id !== event.id && entry.invitation?.is_organizer)) {
+      for (const entry of entries.filter(entry => entry.event.id !== event.id && entry.invitation?.is_organizer && !entry.invitation.presentations_locked)) {
         const option = element('option', entry.event.name); option.value = entry.event.id; destination.append(option);
       }
       const move = element('button', 'Move', 'secondary'); move.type = 'button'; move.disabled = true;
@@ -228,6 +235,11 @@ function presenterList(talks) {
     const row = element('li', '');
     if (talk.title) row.append(element('strong', talk.title, 'public-talk-title'));
     row.append(element('span', talk.name)); list.append(row);
+    if (talk.abstract) row.append(element('p', talk.abstract, 'public-talk-abstract'));
+    if (talk.files?.explainer?.path) {
+      const link = element('a', 'Open explainer'); link.href = new URL(talk.files.explainer.path, apiUrl('material')).href;
+      link.target = '_blank'; link.rel = 'noopener noreferrer'; row.append(link);
+    }
   }
   section.append(list);
   return section;
@@ -248,8 +260,8 @@ function renderEvent(event, invitation, error, publicTalks = [], open = false, p
   const link = element('a', finalEvent ? 'Event details' : 'View event', 'text-link');
   link.href = eventHref(event.id, error ? null : token);
   link.setAttribute('aria-label', `${link.textContent} for ${event.name}`); actions.append(link);
-  if (canPresent(invitation)) {
-    const edit = element('button', invitation.presentation?.title || invitation.editable_presentations?.length ? 'Edit your talk' : 'Add a talk', 'secondary');
+  if (canPresent(invitation) && (!invitation.presentations_locked || invitation.presentation?.title || invitation.editable_presentations?.length)) {
+    const edit = element('button', invitation.presentations_locked ? 'View your talk' : invitation.presentation?.title || invitation.editable_presentations?.length ? 'Edit your talk' : 'Add a talk', 'secondary');
     edit.type = 'button'; edit.dataset.present = event.id; edit.disabled = saving;
     edit.addEventListener('click', () => openEditor(event.id)); actions.append(edit);
   }
@@ -267,7 +279,7 @@ function renderEvent(event, invitation, error, publicTalks = [], open = false, p
   else if (finalEvent && invitation) renderProgramme(details, invitation.state.programme, 'h3');
   if (details.childElementCount) content.append(details);
   const talks = invitation?.presentations || publicTalks;
-  if (!error && !pending) content.append(invitation ? talkTable(event, talks, finalEvent, invitation.is_organizer)
+  if (!error && !pending) content.append(invitation ? talkTable(event, talks, finalEvent, invitation.is_organizer && !invitation.presentations_locked)
     : talks.length ? presenterList(talks) : element('p', 'No public talks yet.', 'agenda-empty'));
   row.append(eventDisclosure(heading, content, open, expanded => expandedEvents.set(event.id, expanded)));
   $('agenda-list').append(row);
@@ -329,7 +341,7 @@ function updateVisibilityNote() {
     return;
   }
   $('visibility-note').textContent = visibility() === 'public'
-    ? 'Your title and presenter names will appear publicly. Your abstract and materials stay within the group. Choose Public only for mature topics nearing publication.'
+    ? 'Your title, abstract, presenter names and uploaded explainer will be public. Your slides stay within the group.'
     : 'Only invited participants can see your talk and materials.';
 }
 
@@ -340,12 +352,39 @@ function currentFiles() {
   }
   $('withdraw-presentation').hidden = !talk.version;
   $('editor-title').textContent = talk.version ? 'Edit your talk' : 'Add your talk';
+  if (talk.files?.explainer?.path) {
+    const [, , day, slug] = talk.files.explainer.path.split('/');
+    $('explainer-date').value = day; $('explainer-slug').value = slug;
+  }
+  updateExplainerPath(); applyEditWindow();
+}
+
+function updateExplainerPath() {
+  const day = $('explainer-date').value, slug = $('explainer-slug').value;
+  $('explainer-path').textContent = day && slug ? `/talks/${day}/${slug}` : 'Use lowercase letters, numbers and hyphens.';
+}
+
+function applyEditWindow() {
+  const entry = selectedEntry(), talk = currentTalk();
+  const locked = Boolean(entry.invitation.presentations_locked);
+  if (locked) $('editor-title').textContent = 'Your archived talk';
+  const deadline = entry.invitation.presentation_edit_deadline;
+  const notice = $('talk-edit-window'); notice.hidden = !deadline;
+  notice.textContent = locked ? 'Editing closed seven days after the event. You can still make an Internal talk and its explainer Public.'
+    : deadline ? 'You can edit your talk until ' + new Intl.DateTimeFormat('de-DE', {dateStyle:'long', timeStyle:'short', timeZone:config.timezone}).format(new Date(deadline)) + '.' : '';
+  document.querySelectorAll('#presentation-form input, #presentation-form textarea').forEach(node => node.disabled = saving || locked);
+  document.querySelector('input[name="visibility"][value="public"]').disabled = saving || locked || $('talk-placeholder').checked;
+  $('explainer-date').readOnly = $('explainer-slug').readOnly = Boolean(talk.files?.explainer?.path);
+  $('save-presentation').hidden = locked;
+  $('withdraw-presentation').hidden = locked || !talk.version;
+  $('publish-presentation').hidden = !locked || !talk.version || talk.visibility === 'public' || talk.status === 'placeholder';
 }
 
 function rememberDraft() {
   if (!editingId) return;
   const draft = {title:$('talk-title').value, abstract:$('talk-abstract').value, co_presenter_ids:readCoPresenters(), status:$('talk-placeholder').checked ? 'placeholder' : 'talk', visibility:visibility(), ...readTiming(),
     explainer_url:$('explainer-url').value, slides_url:$('slides-url').value,
+    material_date:$('explainer-date').value, material_slug:$('explainer-slug').value,
     uploads:Object.fromEntries(['explainer', 'slides'].map(kind => [kind, [...$(kind + '-file').files]]))};
   const saved = currentTalk();
   const changed = ['title', 'abstract', 'explainer_url', 'slides_url'].some(key => draft[key] !== (saved[key] || ''));
@@ -357,7 +396,7 @@ function rememberDraft() {
 
 function loadEditor() {
   editingId = selectedEntry().event.id;
-  const draft = drafts.get(draftKey());
+  const draft = selectedEntry().invitation.presentations_locked ? null : drafts.get(draftKey());
   const talk = draft || currentTalk();
   const people = selectedEntry().invitation.presenter_options || [];
   $('talk-submitter').textContent = people.find(person => person.id === editingOwner)?.name || selectedEntry().invitation.name;
@@ -374,6 +413,8 @@ function loadEditor() {
   updateTimingTotal();
   document.querySelectorAll('input[name="visibility"]').forEach(input => input.checked = input.value === (talk.visibility || 'internal'));
   updateVisibilityNote();
+  $('explainer-date').value = draft?.material_date || selectedEntry().invitation.state.final_event?.start?.slice(0, 10) || new Date().toLocaleDateString('sv-SE', {timeZone:config.timezone});
+  $('explainer-slug').value = draft?.material_slug || '';
   for (const kind of ['explainer', 'slides']) {
     $(kind + '-url').value = talk[kind + '_url'] || ''; $(kind + '-file').value = '';
     if (draft?.uploads[kind].length) {
@@ -410,6 +451,8 @@ function updatePresentation(entry, saved) {
   entry.invitation.presentations = saved.presentations;
   entry.invitation.presentation_order_version = saved.presentation_order_version;
   entry.invitation.is_organizer = saved.is_organizer;
+  entry.invitation.presentations_locked = saved.presentations_locked;
+  entry.invitation.presentation_edit_deadline = saved.presentation_edit_deadline;
   currentFiles(); renderAgendas();
 }
 
@@ -432,6 +475,9 @@ async function savePresentation(remove = false) {
   if (!remove && files.some(([, file]) => file.size > 20 * 1024 * 1024)) {
     setStatus('Choose files of at most 20 MB each.', 'error'); return;
   }
+  if (!remove && files.some(([kind]) => kind === 'explainer') && (!$('explainer-date').value || !$('explainer-slug').value)) {
+    setStatus('Choose a date and a URL name for your explainer.', 'error'); return;
+  }
   saving = true;
   document.querySelectorAll('#presentation-editor input, #presentation-editor textarea, #presentation-editor select, #presentation-editor button, [data-present]').forEach(node => node.disabled = true);
   $('presentation-form').setAttribute('aria-busy', 'true');
@@ -446,7 +492,8 @@ async function savePresentation(remove = false) {
       for (const [kind, file] of files) {
         const response = await apiFetch('presentation-upload', {method:'POST', body:file, headers:{
           'X-Invitation-Token':token, 'X-Event-Id':entry.event.id, 'X-Material-Kind':kind,
-          'X-File-Name':encodeURIComponent(file.name), 'X-Presentation-Version':currentTalk().version, 'X-Presentation-Owner':editingOwner
+          'X-File-Name':encodeURIComponent(file.name), 'X-Presentation-Version':currentTalk().version, 'X-Presentation-Owner':editingOwner,
+          ...(kind === 'explainer' ? {'X-Material-Date':$('explainer-date').value, 'X-Material-Slug':$('explainer-slug').value} : {})
         }});
         updatePresentation(entry, await result(response)); $(kind + '-file').value = '';
       }
@@ -469,6 +516,7 @@ async function savePresentation(remove = false) {
     $('presentation-form').setAttribute('aria-busy', 'false'); $('save-presentation').textContent = 'Save talk';
     document.querySelectorAll('#presentation-editor input, #presentation-editor textarea, #presentation-editor select, #presentation-editor button, [data-present]').forEach(node => node.disabled = false);
     updateVisibilityNote();
+    applyEditWindow();
   }
 }
 
@@ -502,6 +550,25 @@ function setupEditor() {
   $('presentation-form').addEventListener('submit', event => { event.preventDefault(); savePresentation(); });
   $('withdraw-presentation').addEventListener('click', () => savePresentation(true));
 }
+
+for (const id of ['explainer-date', 'explainer-slug']) $(id).addEventListener('input', updateExplainerPath);
+$('explainer-file').addEventListener('change', () => {
+  if (!$('explainer-slug').value && $('explainer-file').files[0]) {
+    $('explainer-slug').value = $('explainer-file').files[0].name.replace(/\.[^.]+$/, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80).replace(/-$/, '') || 'explainer';
+  }
+  updateExplainerPath();
+});
+$('publish-presentation').addEventListener('click', async () => {
+  if (saving) return;
+  const entry = selectedEntry(); saving = true; $('publish-presentation').disabled = true;
+  try {
+    const response = await apiFetch('presentation', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({token, event_id:entry.event.id, participant_id:editingOwner, version:currentTalk().version,
+        presentation:{visibility:'public'}})});
+    updatePresentation(entry, await result(response)); loadEditor(); setStatus('Your talk and uploaded explainer are now public.', 'success');
+  } catch (error) { setStatus(error.message, 'error'); }
+  finally { saving = false; $('publish-presentation').disabled = false; applyEditWindow(); }
+});
 
 async function start() {
   config = await loadConfig();
@@ -537,7 +604,7 @@ async function start() {
   const failed = entries.some(entry => entry.error);
   $('agenda-notice').hidden = Boolean(token) && !failed;
   $('agenda-notice').classList.toggle('error', failed);
-  $('agenda-notice').textContent = failed ? 'Some agendas could not be loaded. Please try again.' : 'Public entries show talk titles and presenter names. Abstracts and materials are shared with invited participants.';
+  $('agenda-notice').textContent = failed ? 'Some agendas could not be loaded. Please try again.' : 'Public entries show talk titles, abstracts, presenter names and uploaded explainers. Slides are shared with invited participants.';
   if ($('presentation-editor').hidden) {
     const target = $('agenda-' + new URLSearchParams(location.search).get('event'));
     if (target) {

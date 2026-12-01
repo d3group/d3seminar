@@ -2,6 +2,10 @@ import io
 import json
 from pathlib import Path
 import secrets
+import re
+import unicodedata
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 import zipfile
 
@@ -15,6 +19,60 @@ PRESENTER_ROLES = {'student', 'professor', 'member'}
 MATERIAL_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 
+def edit_deadline(store, session):
+    end = (store.state(session).get('final_event') or {}).get('end')
+    return (datetime.fromisoformat(end) + timedelta(days=7)).isoformat() if end else None
+
+
+def content_locked(store, session):
+    deadline = edit_deadline(store, session)
+    return bool(deadline and datetime.fromisoformat(seminar.now()) >= datetime.fromisoformat(deadline))
+
+
+def material_path(day, slug):
+    if not isinstance(day, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
+        raise ValueError('Choose a valid date for the explainer URL.')
+    date.fromisoformat(day)
+    if not isinstance(slug, str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug) or len(slug) > 80:
+        raise ValueError('Use up to 80 lowercase letters, numbers and hyphens for the URL name.')
+    return f'/talks/{day}/{slug}'
+
+
+def default_slug(name):
+    name = unicodedata.normalize('NFKD', Path(name).stem).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]+', '-', name).strip('-')[:60].strip('-') or 'explainer'
+
+
+@contextmanager
+def linked_session(store, catalog):
+    # Reserve the global URL and write the event file in the same SQLite transaction.
+    with catalog.session(write=True) as session:
+        if store.database.resolve() != catalog.database.resolve():
+            connection = session.connection()
+            connection.exec_driver_sql('ATTACH DATABASE ? AS material_event', (str(store.database.resolve()),))
+            connection.execution_options(schema_translate_map={None:'material_event'})
+        yield session
+
+
+def reserve_path(session, file_id, path):
+    connection = session.connection()
+    existing = connection.exec_driver_sql('SELECT file_id FROM main.material_links WHERE path=?', (path,)).scalar()
+    if existing is not None and existing != file_id:
+        raise ValueError('That explainer URL is already reserved. Choose another name.')
+    connection.exec_driver_sql('INSERT OR IGNORE INTO main.material_links (path, file_id) VALUES (?, ?)', (path, file_id))
+
+
+def ensure_material_links(catalog, stores):
+    """Give existing explainers permanent URLs once, keeping their IDs and bytes."""
+    for store in stores:
+        with linked_session(store, catalog) as session:
+            for file in session.scalars(select(PresentationFile).where(PresentationFile.kind == 'explainer', PresentationFile.path.is_(None))):
+                state = store.state(session)
+                day = (state.get('final_event') or {}).get('start', seminar.now())[:10]
+                file.path = material_path(day, default_slug(file.name) + '-' + file.id[:8])
+                reserve_path(session, file.id, file.path)
+
+
 def own(session, participant_id):
     result = session.scalar(select(Presentation.data).where(Presentation.participant_id == participant_id))
     if result is None:
@@ -23,9 +81,9 @@ def own(session, participant_id):
     result.setdefault('status', 'talk')
     result.setdefault('presentation_minutes', None)
     result.setdefault('questions_minutes', None)
-    result['files'] = {kind:dict(id=key, name=name, mime=mime, size=size) for key, kind, name, mime, size in session.execute(
+    result['files'] = {kind:dict(id=key, name=name, mime=mime, size=size, path=path) for key, kind, name, mime, size, path in session.execute(
         select(PresentationFile.id, PresentationFile.kind, PresentationFile.name, PresentationFile.mime,
-               func.length(PresentationFile.content)).where(PresentationFile.participant_id == participant_id))}
+               func.length(PresentationFile.content), PresentationFile.path).where(PresentationFile.participant_id == participant_id))}
     return result
 
 
@@ -55,7 +113,10 @@ def listing(store, session, viewer_id=None):
         talk = own(session, person['id'])
         if talk and (viewer_id is not None or talk['visibility'] == 'public'):
             presenters = [person, *[eligible[key] for key in talk.get('co_presenter_ids', []) if key in eligible]]
-            row = dict(name=' & '.join(presenter['name'] for presenter in presenters), title=talk['title'])
+            row = dict(name=' & '.join(presenter['name'] for presenter in presenters), title=talk['title'], abstract=talk.get('abstract', ''))
+            if viewer_id is None and talk['files'].get('explainer', {}).get('path'):
+                file = talk['files']['explainer']
+                row['files'] = {'explainer':{key:file[key] for key in ('path', 'mime', 'name')}}
             if viewer_id is not None:
                 row['presenters'] = [{key:presenter[key] for key in ('id', 'name', 'email')} for presenter in presenters]
                 row['participant_id'] = person['id']
@@ -72,6 +133,8 @@ def order_version(talks):
 
 def reorder(store, ordered_ids, version):
     with store.session(write=True) as session:
+        if content_locked(store, session):
+            raise ValueError('Talks are locked seven days after the event ends.')
         talks = listing(store, session, viewer_id='')
         current = [talk['participant_id'] for talk in talks]
         if version != order_version(talks):
@@ -87,6 +150,8 @@ def move(store, destination, participant_id, version):
         raise ValueError('Choose a different event.')
     # One SQLite transaction covers both event databases, including uploaded files.
     with store.session(write=True) as session:
+        if content_locked(store, session):
+            raise ValueError('Talks are locked seven days after the event ends.')
         connection = session.connection()
         connection.exec_driver_sql('ATTACH DATABASE ? AS destination', (str(destination.database.resolve()),))
         talks = listing(store, session, viewer_id='')
@@ -116,12 +181,15 @@ def move(store, destination, participant_id, version):
         target_state = json.loads(target_state) if target_state else {}
         if target_state.get('archived'):
             raise ValueError('Talks cannot be moved into an archived event.')
+        target_end = (target_state.get('final_event') or {}).get('end')
+        if target_end and datetime.fromisoformat(seminar.now()) >= datetime.fromisoformat(target_end) + timedelta(days=7):
+            raise ValueError('Talks are locked seven days after the destination event ends.')
         target_people = [json.loads(raw) for raw, in connection.exec_driver_sql('SELECT data FROM destination.invitations')]
         target_talks = set(connection.exec_driver_sql('SELECT participant_id FROM destination.presentations').scalars())
         target_state['programme_order'] = [person['id'] for person in ordered_people(target_people, target_state)
                                            if person['active'] and person['id'] in target_talks] + [participant_id]
         connection.exec_driver_sql('INSERT INTO destination.presentations (participant_id, data) SELECT participant_id, data FROM main.presentations WHERE participant_id=?', (participant_id,))
-        connection.exec_driver_sql('INSERT INTO destination.presentation_files (id, participant_id, kind, name, mime, content) SELECT id, participant_id, kind, name, mime, content FROM main.presentation_files WHERE participant_id=?', (participant_id,))
+        connection.exec_driver_sql('INSERT INTO destination.presentation_files (id, participant_id, kind, name, mime, content, path) SELECT id, participant_id, kind, name, mime, content, path FROM main.presentation_files WHERE participant_id=?', (participant_id,))
         connection.exec_driver_sql('DELETE FROM main.presentation_files WHERE participant_id=?', (participant_id,))
         connection.exec_driver_sql('DELETE FROM main.presentations WHERE participant_id=?', (participant_id,))
         connection.exec_driver_sql('INSERT INTO destination.poll_state (id, data) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data', (json.dumps(target_state),))
@@ -159,6 +227,12 @@ def write(session, participant_id, proposal):
 def save(store, token, proposal, version='', remove=False, participant_id=None):
     with store.session(write=True) as session:
         person, current = editable(store, session, token, version, participant_id)
+        if content_locked(store, session):
+            if (remove or not current or not isinstance(proposal, dict)
+                    or proposal.get('visibility') != 'public' or current.get('status') == 'placeholder'
+                    or any(key != 'visibility' and value != current.get(key) for key, value in proposal.items())):
+                raise ValueError('Talks are locked seven days after the event ends. You can only make an existing talk Public.')
+            return write(session, person['id'], dict(current, visibility='public'))
         if remove:
             session.execute(delete(PresentationFile).where(PresentationFile.participant_id == person['id']))
             session.execute(delete(Presentation).where(Presentation.participant_id == person['id']))
@@ -204,9 +278,11 @@ def save(store, token, proposal, version='', remove=False, participant_id=None):
         return write(session, person['id'], data)
 
 
-def upload(store, token, kind, name, content, version, participant_id=None):
-    with store.session(write=True) as session:
+def upload(store, token, kind, name, content, version, participant_id=None, *, catalog=None, day=None, slug=None):
+    with linked_session(store, catalog or store) as session:
         person, talk = editable(store, session, token, version, participant_id)
+        if content_locked(store, session):
+            raise ValueError('Talks are locked seven days after the event ends. Uploads can no longer be changed.')
         if not talk:
             raise ValueError('Save a talk title before uploading materials.')
         if kind not in ('explainer', 'slides') or not isinstance(name, str) or not 1 <= len(name) <= 180 or any(c in name for c in '/\\\r\n\x00'):
@@ -231,20 +307,68 @@ def upload(store, token, kind, name, content, version, participant_id=None):
             mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
         else:
             raise ValueError('Explainers accept HTML or PDF. Slides accept PDF or PPTX.')
-        session.execute(delete(PresentationFile).where(PresentationFile.participant_id == person['id'], PresentationFile.kind == kind))
-        session.add(PresentationFile(id=secrets.token_hex(24), participant_id=person['id'], kind=kind, name=name, mime=mime, content=content))
+        file = session.scalar(select(PresentationFile).where(PresentationFile.participant_id == person['id'], PresentationFile.kind == kind))
+        if file is None:
+            file = PresentationFile(id=secrets.token_hex(24), participant_id=person['id'], kind=kind, name=name, mime=mime, content=content)
+            session.add(file)
+        if kind == 'explainer':
+            if not file.path:
+                day = day or (store.state(session).get('final_event') or {}).get('start', seminar.now())[:10]
+                file.path = material_path(day, slug or default_slug(name) + '-' + file.id[:8])
+                reserve_path(session, file.id, file.path)
+            elif (day or slug) and material_path(day or file.path.split('/')[2], slug or file.path.split('/')[3]) != file.path:
+                raise ValueError('The explainer URL is permanent. Replace the file at its existing address.')
+        file.name, file.mime, file.content = name, mime, content
         return write(session, person['id'], talk)
 
 
-def material(store, token, file_id):
+def material(store, token, file_id, public=False):
     with store.session() as session:
-        store.lookup(session, token)
-        row = session.execute(select(PresentationFile.name, PresentationFile.mime, PresentationFile.content, Invitation.data)
+        row = session.execute(select(PresentationFile.name, PresentationFile.mime, PresentationFile.content, Invitation.data,
+                                     PresentationFile.kind, Presentation.data)
                                  .join(Invitation, Invitation.id == PresentationFile.participant_id)
+                                 .join(Presentation, Presentation.participant_id == PresentationFile.participant_id)
                                  .where(PresentationFile.id == file_id)).first()
         if not row:
             raise ValueError('This material is no longer available.')
         owner = row[3]
         if not owner['active'] or owner.get('role') not in PRESENTER_ROLES:
             raise ValueError('This material is no longer available.')
+        if not (public and row[4] == 'explainer' and row[5].get('visibility') == 'public'):
+            store.lookup(session, token)
         return dict(name=row[0], mime=row[1], content=row[2])
+
+
+def material_meta(store, token, file_id, *, public=False, event_name=''):
+    with store.session() as session:
+        row = session.execute(select(PresentationFile.name, PresentationFile.mime, PresentationFile.path,
+                                     PresentationFile.kind, Invitation.id, Invitation.data, Presentation.data)
+                                 .join(Invitation, Invitation.id == PresentationFile.participant_id)
+                                 .join(Presentation, Presentation.participant_id == PresentationFile.participant_id)
+                                 .where(PresentationFile.id == file_id)).first()
+        if not row:
+            raise ValueError('This material is no longer available.')
+        name, mime, path, kind, owner_id, owner, talk = row
+        if not owner['active'] or owner.get('role') not in PRESENTER_ROLES:
+            raise ValueError('This material is no longer available.')
+        if not (public and kind == 'explainer' and talk.get('visibility') == 'public'):
+            store.lookup(session, token)
+        eligible = {person['id']:person for person in store.records(session)
+                    if person['active'] and person.get('role') in PRESENTER_ROLES}
+        presenters = [owner['name'], *[eligible[key]['name'] for key in talk.get('co_presenter_ids', [])
+                                       if key in eligible and key != owner_id]]
+        state = store.state(session)
+        parts = (path or '').split('/')
+        day = parts[2] if len(parts) >= 4 else (state.get('final_event') or {}).get('start', '')[:10]
+        return dict(
+            title=talk.get('title', ''),
+            abstract=talk.get('abstract', ''),
+            presenters=presenters,
+            name=' & '.join(presenters),
+            date=day,
+            event_name=event_name,
+            visibility=talk.get('visibility', 'internal'),
+            presentation_minutes=talk.get('presentation_minutes'),
+            questions_minutes=talk.get('questions_minutes'),
+            file=dict(name=name, mime=mime, path=path),
+        )
