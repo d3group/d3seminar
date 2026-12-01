@@ -2,6 +2,7 @@ import copy
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
@@ -64,7 +65,7 @@ class PresentationTests(unittest.TestCase):
         self.assertTrue(invitation['presentations'][0]['mine'])
         self.assertEqual([p['name'] for p in invitation['presentations'][0]['presenters']], ['Ada', 'Bea'])
         with self.store.session() as session:
-            self.assertEqual(presentations.listing(self.store, session), [{'name':'Ada & Bea', 'title':self.talk['title']}])
+            self.assertEqual(presentations.listing(self.store, session), [{'name':'Ada & Bea', 'title':self.talk['title'], 'abstract':self.talk['abstract']}])
         for operation in (
             lambda: presentations.save(self.store, 'C'*43, self.talk, saved['version'], participant_id=owner_id),
             lambda: presentations.save(self.store, 'C'*43, {}, saved['version'], remove=True, participant_id=owner_id),
@@ -115,7 +116,8 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(self.store.invitation(TOKEN)['presentation'], saved)
         with self.store.session(write=True) as connection:
             self.store.write_state(connection, dict(final_event=seminar.event_data(POLL, POLL['slots'][0])))
-        updated = presentations.save(self.store, TOKEN, dict(self.talk, abstract='Updated abstract.'), saved['version'])
+        with patch('seminar.now', return_value=POLL['slots'][0]['end']):
+            updated = presentations.save(self.store, TOKEN, dict(self.talk, abstract='Updated abstract.'), saved['version'])
         self.assertEqual(updated['abstract'], 'Updated abstract.')
 
     def test_author_timings_persist_and_reject_invalid_minutes(self):
@@ -177,7 +179,7 @@ class PresentationTests(unittest.TestCase):
         presentations.save(self.store, 'C'*43, dict(self.talk, title='Unpublished idea'))
         listing = public_talks()
         self.assertEqual([row['name'] for row in listing], ['Ada'])
-        self.assertEqual(listing, [{'name':'Ada', 'title':self.talk['title']}])
+        self.assertEqual(listing, [{'name':'Ada', 'title':self.talk['title'], 'abstract':self.talk['abstract']}])
         for token in (None, '', 'X'*43):
             with self.subTest(token=token), self.assertRaises(ValueError):
                 presentations.material(self.store, token, file_id)
@@ -211,8 +213,29 @@ class PresentationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             presentations.material(self.store, 'X'*43, file_id)
         replaced = presentations.upload(self.store, TOKEN, 'explainer', 'new.html', b'<h1>New idea</h1>', uploaded['version'])
-        with self.assertRaises(ValueError):
-            presentations.material(self.store, TOKEN, file_id)
+        self.assertEqual(replaced['files']['explainer']['id'], file_id)
+        self.assertEqual(replaced['files']['explainer']['path'], uploaded['files']['explainer']['path'])
+        self.assertEqual(presentations.material(self.store, TOKEN, file_id)['content'], b'<h1>New idea</h1>')
         self.store.sync(self.people[1:])
         with self.assertRaises(ValueError):
             presentations.material(self.store, 'B'*43, replaced['files']['explainer']['id'])
+
+    def test_material_meta_returns_consistent_talk_header_and_enforces_visibility(self):
+        saved = presentations.save(self.store, TOKEN, dict(self.talk, co_presenter_ids=['b'*24], presentation_minutes=20, questions_minutes=10))
+        uploaded = presentations.upload(self.store, TOKEN, 'explainer', 'notes.html', b'<h1>Notes</h1>', saved['version'], day='2026-12-01', slug='notes')
+        file_id = uploaded['files']['explainer']['id']
+        with self.assertRaises(ValueError):
+            presentations.material_meta(self.store, None, file_id, public=True, event_name='Seminar 1')
+        internal_meta = presentations.material_meta(self.store, 'B'*43, file_id, public=True, event_name='Seminar 1')
+        self.assertEqual(internal_meta['title'], self.talk['title'])
+        self.assertEqual(internal_meta['abstract'], self.talk['abstract'])
+        self.assertEqual(internal_meta['name'], 'Ada & Bea')
+        self.assertEqual(internal_meta['date'], '2026-12-01')
+        self.assertEqual(internal_meta['event_name'], 'Seminar 1')
+        self.assertEqual(internal_meta['visibility'], 'internal')
+        self.assertNotIn('email', internal_meta)
+        presentations.save(self.store, TOKEN, dict(self.talk, co_presenter_ids=['b'*24], visibility='public'), uploaded['version'])
+        public_meta = presentations.material_meta(self.store, None, file_id, public=True, event_name='Seminar 1')
+        self.assertEqual(public_meta['visibility'], 'public')
+        self.assertEqual(public_meta['name'], 'Ada & Bea')
+        self.assertEqual(public_meta['abstract'], self.talk['abstract'])
