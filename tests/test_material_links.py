@@ -47,7 +47,12 @@ class MaterialLinkTests(unittest.TestCase):
         file = saved['files']['explainer']
         path = file['path']
         self.assertEqual(path, '/talks/2026-12-01/research')
-        self.assertEqual(self.get(path).status_code, 200)
+        redirected = self.get(path)
+        self.assertEqual(redirected.status_code, 302)
+        self.assertTrue(redirected.headers['Location'].endswith('/talk.html?talk=2026-12-01/research'))
+        viewer = self.get('/talk.html')
+        self.assertEqual(viewer.status_code, 200)
+        self.assertEqual(viewer.headers['X-Robots-Tag'], 'noindex')
         url = '/api/material?path=' + path
         self.assertEqual(self.get(url).status_code, 401)
         self.assertEqual(self.get(url + '&token=' + TOKEN).status_code, 401)
@@ -130,7 +135,9 @@ class MaterialLinkTests(unittest.TestCase):
         backfilled = self.child.invitation(TOKEN)['presentation']['files']['explainer']
         self.assertEqual(backfilled['id'], file['id'])
         self.assertEqual(presentations.material(self.child, TOKEN, file['id'])['content'], b'<h1>Research</h1>')
-        self.assertEqual(self.get(backfilled['path']).status_code, 200)
+        redirected = self.get(backfilled['path'])
+        self.assertEqual(redirected.status_code, 302)
+        self.assertTrue(redirected.headers['Location'].endswith('/talk.html?talk=' + backfilled['path'].removeprefix('/talks/')))
 
     def test_seven_day_cutoff_allows_only_publication_by_authors(self):
         saved = self.upload()

@@ -439,11 +439,16 @@ def create_app(service):
     def site_file(filename='index.html'):
         filename = 'admin.html' if filename == 'admin' else filename
         allowed = {'index.html', 'event.html', 'home.js', 'calendar.js', 'api.js', 'shared.js', 'about.html', 'about.js',
-                   'agenda.html', 'agenda.js', 'styles.css', 'app.js', 'admin.html', 'admin.js', 'talk.js', 'talk.css',
+                   'agenda.html', 'agenda.js', 'styles.css', 'app.js', 'admin.html', 'admin.js', 'talk.html', 'talk.js', 'talk.css',
                    'assets/d3.svg', 'assets/uni-wuerzburg.svg', 'assets/agenda-paper.svg', 'assets/favicon.svg'}
         if filename not in allowed:
             abort(404)
-        return send_from_directory(seminar.ROOT / 'site', filename, conditional=False, etag=False)
+        response = send_from_directory(seminar.ROOT / 'site', filename, conditional=False, etag=False)
+        if filename == 'talk.html':
+            response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; frame-src 'self' blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+            response.headers['Referrer-Policy'] = 'no-referrer'
+            response.headers['X-Robots-Tag'] = 'noindex'
+        return response
 
     @app.post('/api/respond')
     def respond():
@@ -482,11 +487,8 @@ def create_app(service):
         except ValueError:
             abort(404)
         find_material(path)
-        response = send_from_directory(seminar.ROOT / 'site', 'talk.html', conditional=False, etag=False)
-        response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; frame-src 'self' blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
-        response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['X-Robots-Tag'] = 'noindex'
-        return response
+        target = service.config['site_url'].rstrip('/') + '/talk.html?talk=' + day + '/' + slug
+        return Response('', status=302, headers={'Location':target, 'Referrer-Policy':'no-referrer', 'X-Robots-Tag':'noindex'})
 
     @app.get('/api/material-meta')
     def material_meta():

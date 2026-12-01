@@ -45,6 +45,14 @@ function showSaved(entry, removed, talk = currentTalk()) {
   status.focus({preventScroll:true}); status.scrollIntoView({block:'nearest'});
 }
 
+function explainerHref(path, withToken = false) {
+  const ref = path.replace(/^\/talks\//, '');
+  const url = new URL('talk.html', location.href);
+  url.search = '?talk=' + ref;
+  if (withToken && token) url.hash = new URLSearchParams({token});
+  return url.href;
+}
+
 function materialsCell(event, talk, kind) {
   const cell = element('td', '', 'talk-material');
   cell.dataset.label = kind === 'explainer' ? 'Explainer' : 'Slides';
@@ -57,9 +65,7 @@ function materialsCell(event, talk, kind) {
   if (file) {
     if (file.path) {
       const link = element('a', file.mime.startsWith('text/html') ? 'Open explainer' : 'Open PDF explainer', 'material-download');
-      const url = new URL(file.path, apiUrl('material'));
-      if (token) url.hash = new URLSearchParams({token});
-      link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = file.name;
+      link.href = explainerHref(file.path, true); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = file.name;
       cell.append(link); return cell;
     }
     const form = element('form', '', 'material-download');
@@ -98,13 +104,31 @@ function timeCell(event, slot) {
   return cell;
 }
 
+function abstractParagraphs(text) {
+  return String(text || '').trim().split(/\r?\n\s*\r?\n/).map(part => part.replace(/\r?\n+/g, ' ').trim()).filter(Boolean);
+}
+
+function talkTitleElement(talk, {withToken = false, className = ''} = {}) {
+  const strong = element('strong', '', className);
+  const href = talk.files?.explainer?.path ? explainerHref(talk.files.explainer.path, withToken) : talk.explainer_url || '';
+  if (href) {
+    const link = element('a', talk.title, 'talk-title-link');
+    link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    if (talk.files?.explainer?.name) link.title = talk.files.explainer.name;
+    strong.append(link);
+  } else {
+    strong.textContent = talk.title;
+  }
+  return strong;
+}
+
 function talkTable(event, talks, finalEvent, organizer) {
   const table = element('table', '', 'talk-table');
   const caption = element('caption', 'Draft running order', 'agenda-order-note');
   caption.setAttribute('aria-label', 'Draft running order · ' + event.name); table.append(caption);
   const schedule = agendaSchedule(event, talks, finalEvent);
   const head = element('thead', ''), headings = element('tr', '');
-  for (const label of ['Presenter', 'Time slot', 'Talk & abstract', 'Explainer', 'Slides']) {
+  for (const label of ['Presenter', 'Time slot', 'Talk & abstract', 'Slides']) {
     const cell = element('th', label); cell.scope = 'col'; headings.append(cell);
   }
   head.append(headings); table.append(head);
@@ -118,7 +142,7 @@ function talkTable(event, talks, finalEvent, organizer) {
     const row = element('tr', '', talk ? 'talk-row' : 'agenda-open-slot');
     if (!talk) {
       const name = element('th', '—'); name.scope = 'row'; name.setAttribute('aria-label', 'No presenter assigned');
-      const details = element('td', '', 'talk-description'); details.colSpan = 3;
+      const details = element('td', '', 'talk-description'); details.colSpan = 2;
       const placeholder = element('div', '', 'agenda-open-placeholder');
       placeholder.append(element('strong', 'Open slot'), element('p', slot.minutes ? `${slot.minutes} min available` : 'Timing to be confirmed'));
       details.append(placeholder); row.append(name, timeCell(event, slot), details); body.append(row);
@@ -161,15 +185,36 @@ function talkTable(event, talks, finalEvent, organizer) {
       name.append(controls);
     }
     const details = element('td', '', 'talk-description'); details.dataset.label = 'Talk & abstract';
-    details.append(element('strong', talk.title));
-    if (talk.status === 'placeholder') details.append(element('span', 'Provisional title', 'talk-visibility'));
+    details.append(talkTitleElement(talk, {withToken:true}));
     if (talk.presentation_minutes != null || talk.questions_minutes != null) details.append(durationBar(talk));
-    details.append(element('span', talk.visibility === 'public' ? 'Public' : 'Internal', 'talk-visibility'));
-    if (talk.abstract) {
-      const abstract = element('details', '', 'talk-abstract');
-      abstract.append(element('summary', 'Abstract'), element('p', talk.abstract)); details.append(abstract);
-    } else details.append(element('p', 'Abstract to follow', 'material-pending'));
-    row.append(name, timeCell(event, slot), details, materialsCell(event, talk, 'explainer'), materialsCell(event, talk, 'slides')); body.append(row);
+    const flags = element('div', '', 'talk-flags');
+    if (talk.status === 'placeholder') flags.append(element('span', 'Provisional title', 'talk-visibility'));
+    flags.append(element('span', talk.visibility === 'public' ? 'Public' : 'Internal', 'talk-visibility'));
+    if (talk.files?.explainer?.path) {
+      flags.append(element('span', 'Explainer', 'talk-flag has-explainer'));
+      if (talk.explainer_url) {
+        const ext = element('a', 'External link', 'talk-ext-link'); ext.href = talk.explainer_url;
+        ext.target = '_blank'; ext.rel = 'noopener noreferrer';
+        ext.setAttribute('aria-label', `External explainer link for ${talk.title}`);
+        flags.append(ext);
+      }
+    } else if (talk.explainer_url) {
+      flags.append(element('span', 'Explainer link', 'talk-flag has-explainer'));
+    }
+    details.append(flags);
+    const paragraphs = abstractParagraphs(talk.abstract);
+    if (!paragraphs.length) details.append(element('p', 'Abstract to follow', 'material-pending'));
+    row.append(name, timeCell(event, slot), details, materialsCell(event, talk, 'slides'));
+    if (paragraphs.length) row.classList.add('has-abstract');
+    body.append(row);
+    if (paragraphs.length) {
+      const abstractRow = element('tr', '', 'talk-abstract-row');
+      const abstractCell = element('td', '', 'talk-abstract-cell');
+      abstractCell.colSpan = 4;
+      const abstract = element('div', '', 'talk-abstract');
+      abstract.append(element('span', 'Abstract', 'talk-abstract-label'), ...paragraphs.map(part => element('p', part)));
+      abstractCell.append(abstract); abstractRow.append(abstractCell); body.append(abstractRow);
+    }
   }
   table.append(body);
   return table;
@@ -233,13 +278,18 @@ function presenterList(talks) {
   const list = element('ul', '');
   for (const talk of talks) {
     const row = element('li', '');
-    if (talk.title) row.append(element('strong', talk.title, 'public-talk-title'));
-    row.append(element('span', talk.name)); list.append(row);
-    if (talk.abstract) row.append(element('p', talk.abstract, 'public-talk-abstract'));
-    if (talk.files?.explainer?.path) {
-      const link = element('a', 'Open explainer'); link.href = new URL(talk.files.explainer.path, apiUrl('material')).href;
-      link.target = '_blank'; link.rel = 'noopener noreferrer'; row.append(link);
+    if (talk.title) row.append(talkTitleElement(talk, {withToken:false, className:'public-talk-title'}));
+    const meta = element('div', '', 'public-talk-meta');
+    meta.append(element('span', talk.name, 'public-talk-presenter'));
+    if (talk.files?.explainer?.path) meta.append(element('span', 'Explainer', 'talk-flag has-explainer'));
+    row.append(meta);
+    const paragraphs = abstractParagraphs(talk.abstract);
+    if (paragraphs.length) {
+      const abstract = element('div', '', 'public-talk-abstract');
+      abstract.append(element('span', 'Abstract', 'public-talk-abstract-label'), ...paragraphs.map(part => element('p', part)));
+      row.append(abstract);
     }
+    list.append(row);
   }
   section.append(list);
   return section;
@@ -361,7 +411,9 @@ function currentFiles() {
 
 function updateExplainerPath() {
   const day = $('explainer-date').value, slug = $('explainer-slug').value;
-  $('explainer-path').textContent = day && slug ? `/talks/${day}/${slug}` : 'Use lowercase letters, numbers and hyphens.';
+  $('explainer-path').textContent = day && slug
+    ? new URL('talk.html?talk=' + day + '/' + slug, config?.site_url || location.href).href
+    : 'Use lowercase letters, numbers and hyphens.';
 }
 
 function applyEditWindow() {

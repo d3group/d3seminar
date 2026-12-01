@@ -70,6 +70,10 @@ try {
   const firstTable = page.locator('[data-event="seminar-1"] .talk-table');
   await firstTable.getByText('Decision-focused learning', {exact:true}).waitFor();
   await firstTable.getByText('Browser Test', {exact:true}).waitFor();
+  assert.equal(await firstTable.locator('.talk-abstract-label').textContent(), 'Abstract');
+  assert.equal(await firstTable.locator('.talk-abstract p').isVisible(), true);
+  assert.equal(await firstTable.locator('.talk-abstract p').textContent(), 'How can a predictive model account for the decisions it informs?');
+  assert.ok((await firstTable.locator('.talk-abstract').boundingBox()).width > 800);
   const organizer = await browser.newPage();
   await organizer.goto(await page.locator('[data-event="seminar-1"]').getByRole('link', {name:'Organize event', exact:true}).getAttribute('href').then(href => new URL(href, details.base).href));
   await organizer.locator('#dashboard').waitFor();
@@ -86,7 +90,8 @@ try {
   assert.equal(await organizer.getByRole('link', {name:'Admin', exact:true}).count(), 0);
   await organizer.close();
   assert.equal(await firstTable.getByRole('link', {name:'browser-test@example.com', exact:true}).getAttribute('href'), 'mailto:browser-test%40example.com');
-  assert.deepEqual(await firstTable.getByRole('columnheader').allTextContents(), ['Presenter', 'Time slot', 'Talk & abstract', 'Explainer', 'Slides']);
+  assert.deepEqual(await firstTable.getByRole('columnheader').allTextContents(), ['Presenter', 'Time slot', 'Talk & abstract', 'Slides']);
+  assert.equal(await firstTable.locator('.talk-flag.has-explainer').count(), 0);
   assert.equal(await firstTable.locator('.talk-row .talk-timeslot strong').textContent(), '14:00–14:35');
   assert.equal(await firstTable.locator('.agenda-open-slot .talk-timeslot strong').textContent(), '14:35–16:00');
   assert.match(await firstTable.locator('.agenda-open-slot').textContent(), /Open slot.*85 min available/);
@@ -155,13 +160,14 @@ try {
   await page.locator('#presentation-status').filter({hasText:'Materials could not all be uploaded'}).waitFor();
   assert.equal(await page.locator('#presentation-status.success').count(), 0);
   assert.equal(await page.locator('#slides-file').evaluate(input => input.files[0].name), 'talk.pdf');
-  await firstTable.getByRole('link', {name:'Open explainer', exact:true}).waitFor();
+  await firstTable.getByRole('link', {name:'Decision-focused learning', exact:true}).waitFor();
+  assert.equal(await firstTable.locator('.talk-flag.has-explainer').textContent(), 'Explainer');
   await page.unroute('**/api/presentation-upload');
   await save();
-  await firstTable.getByRole('link', {name:'Open explainer', exact:true}).waitFor();
+  await firstTable.getByRole('link', {name:'Decision-focused learning', exact:true}).waitFor();
   const popup = page.context().waitForEvent('page');
   const materialResponse = page.context().waitForEvent('response', {predicate:response => response.url().includes('/api/material?')});
-  await firstTable.getByRole('link', {name:'Open explainer', exact:true}).click();
+  await firstTable.getByRole('link', {name:'Decision-focused learning', exact:true}).click();
   const explainer = await popup;
   const material = await materialResponse;
   assert.equal(material.status(), 200, await material.text());
@@ -177,7 +183,10 @@ try {
   await explainer.frameLocator('#explainer').getByRole('button', {name:'Try model', exact:true}).click();
   await explainer.frameLocator('#explainer').getByRole('button', {name:'Works', exact:true}).waitFor();
   assert.equal(await explainer.evaluate(() => window.opener), null);
-  assert.match(new URL(explainer.url()).pathname, /^\/talks\/\d{4}-\d{2}-\d{2}\/explainer$/);
+  const explainerUrl = new URL(explainer.url());
+  assert.equal(explainerUrl.origin, new URL(details.base).origin);
+  assert.equal(explainerUrl.pathname.endsWith('/talk.html'), true);
+  assert.match(explainerUrl.searchParams.get('talk') || '', /^\d{4}-\d{2}-\d{2}\/explainer$/);
   assert.equal(await explainer.frameLocator('#explainer').locator('body').evaluate(() => {
     try { return parent.location.hash; } catch { return 'isolated'; }
   }), 'isolated');
@@ -315,7 +324,9 @@ try {
   assert.equal(await visitor.locator('[data-present]').count(), 0);
   assert.equal(await visitor.locator('#presentation-editor').isVisible(), false);
   assert.equal(await visitor.locator('form input[name="token"]').count(), 0);
+  assert.equal(await visitor.locator('.public-talk-abstract-label').textContent(), 'Abstract');
   assert.equal(await visitor.getByText('How can a predictive model account for the decisions it informs?', {exact:true}).count(), 1);
+  assert.ok((await visitor.locator('.public-talk-abstract').boundingBox()).width > 800);
   assert.equal(await visitor.locator('.material-download, .talk-material').count(), 0);
   const listing = await visitor.request.post(details.base + 'api/public-presentations', {data:{event_id:'seminar-1', token:'T'.repeat(43), include_votes:true, viewer_id:'d'.repeat(24)}});
   const data = await listing.json();

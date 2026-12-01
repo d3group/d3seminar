@@ -280,9 +280,14 @@ try {
   await page.locator('#presentation-status.success').waitFor();
   await page.getByRole('button', {name:'View in agenda', exact:true}).click();
   const popupPromise = page.context().waitForEvent('page');
-  await page.getByRole('link', {name:'Open explainer', exact:true}).click();
+  assert.equal(await page.locator('.talk-flag.has-explainer').textContent(), 'Explainer');
+  await page.getByRole('link', {name:'Cross-origin public title', exact:true}).click();
   const popup = await popupPromise;
   await popup.frameLocator('#explainer').getByRole('heading', {name:'Private explainer', exact:true}).waitFor();
+  assert.equal(popup.url().startsWith(details.base + 'talk.html?talk='), true, `Expected explainer on Pages origin, got ${popup.url()}`);
+  assert.equal(await popup.locator('#talk-header').isVisible(), true);
+  assert.equal(await popup.locator('#talk-title').textContent(), 'Cross-origin public title');
+  assert.equal(await popup.locator('#talk-abstract').textContent(), 'Public abstract, visible to everyone.');
   assert.equal(await popup.frameLocator('#explainer').locator('body').getAttribute('data-isolated'), 'yes');
   assert.equal(await popup.evaluate(() => window.opener), null);
   await popup.close();
@@ -307,7 +312,8 @@ try {
   await visitor.getByText('Public abstract, visible to everyone.', {exact:true}).waitFor();
   assert.doesNotMatch(await visitor.locator('#agenda-list').textContent(), /browser-test@example\.com|Provisional research topic|Onsite research discussion/);
   assert.equal(await visitor.getByRole('button', {name:/Open explainer|Download slides/}).count(), 0);
-  assert.equal(await visitor.getByRole('link', {name:'Open explainer', exact:true}).count(), 1);
+  assert.equal(await visitor.getByRole('link', {name:'Cross-origin public title', exact:true}).count(), 1);
+  assert.equal(await visitor.locator('.public-presenters .talk-flag.has-explainer').textContent(), 'Explainer');
   assert.equal(await visitor.locator('input:visible, textarea:visible').count(), 0);
   await visitor.goto(details.base);
   await visitor.locator('button.calendar-date').first().click();

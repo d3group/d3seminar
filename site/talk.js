@@ -1,15 +1,29 @@
+import {loadConfig, apiUrl} from './api.js';
+
 const byId = id => document.getElementById(id);
-const canonical = location.origin + location.pathname;
+const canonical = location.origin + location.pathname + location.search;
 const frame = byId('explainer');
 let token = new URLSearchParams(location.hash.slice(1)).get('token') || '';
 let objectUrl;
-let agendaUrl;
+let configPromise;
+let agendaUrl = new URL('agenda.html', location.href).href;
+
+function resolveMaterialPath() {
+  const params = new URLSearchParams(location.search);
+  const talkParam = params.get('talk');
+  if (talkParam) return '/talks/' + talkParam.replace(/^\/+/, '');
+  const pathParam = params.get('path');
+  if (pathParam) return pathParam;
+  if (location.pathname.startsWith('/talks/')) return location.pathname;
+  return '';
+}
+
 function updateAgendaLink() {
-  if (!agendaUrl) return;
   const link = new URL(agendaUrl);
   if (token) link.hash = new URLSearchParams({token});
   byId('agenda-link').href = link.href;
 }
+
 // Uploaded scripts have an opaque origin, no network access and no access to the parent token.
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 
@@ -60,9 +74,11 @@ function renderTalkHeader(meta, fallbackName) {
   abstractBox.replaceChildren();
   const rawAbstract = (meta.abstract || '').trim();
   if (rawAbstract) {
-    for (const para of rawAbstract.split(/\n\s*\n/)) {
+    for (const para of rawAbstract.split(/\r?\n\s*\r?\n/)) {
+      const cleaned = para.replace(/\r?\n+/g, ' ').trim();
+      if (!cleaned) continue;
       const p = document.createElement('p');
-      p.textContent = para.trim();
+      p.textContent = cleaned;
       abstractBox.append(p);
     }
   } else {
@@ -72,6 +88,19 @@ function renderTalkHeader(meta, fallbackName) {
     abstractBox.append(p);
   }
   header.hidden = false;
+}
+
+async function ensureConfig() {
+  if (!configPromise) {
+    configPromise = loadConfig().then(config => {
+      if (config.site_url) {
+        try { agendaUrl = new URL('agenda.html', config.site_url).href; } catch {}
+      }
+      updateAgendaLink();
+      return config;
+    });
+  }
+  return configPromise;
 }
 
 async function openExplainer() {
@@ -84,11 +113,17 @@ async function openExplainer() {
   byId('access').hidden = false;
   byId('access-title').textContent = 'Opening the explainer…';
   try {
+    const materialPath = resolveMaterialPath();
+    if (!materialPath) throw new Error('This explainer address is incomplete.');
+    const config = await ensureConfig();
+    if (config.service_status !== 'ready') {
+      throw new Error('The explainer service is temporarily unavailable. Please try again shortly.');
+    }
     const headers = token ? {'X-Invitation-Token':token} : {};
-    const query = new URLSearchParams({path:location.pathname});
+    const query = new URLSearchParams({path:materialPath});
     const [response, metaResponse] = await Promise.all([
-      fetch('/api/material?' + query, {headers, credentials:'omit', cache:'no-store', redirect:'error'}),
-      fetch('/api/material-meta?' + query, {headers, credentials:'omit', cache:'no-store', redirect:'error'}).catch(() => null)
+      fetch(apiUrl('material') + '?' + query, {headers, credentials:'omit', cache:'no-store', redirect:'error'}),
+      fetch(apiUrl('material-meta') + '?' + query, {headers, credentials:'omit', cache:'no-store', redirect:'error'}).catch(() => null)
     ]);
     if (response.status === 401) {
       byId('access-title').textContent = 'Open this internal explainer';
@@ -106,7 +141,7 @@ async function openExplainer() {
       try { meta = await metaResponse.json(); } catch {}
     }
     if (!meta) {
-      const parts = location.pathname.split('/');
+      const parts = materialPath.split('/');
       meta = {title: displayFile, date: parts[2] || '', name: '', abstract: '', visibility: 'internal'};
     }
     renderTalkHeader(meta, displayFile);
@@ -162,8 +197,4 @@ window.addEventListener('hashchange', () => {
   const next = new URLSearchParams(location.hash.slice(1)).get('token') || '';
   if (next !== token) { token = next; openExplainer(); }
 });
-fetch('/config.json', {credentials:'omit', redirect:'error'}).then(response => response.json()).then(config => {
-  agendaUrl = new URL('agenda.html', config.site_url).href;
-  updateAgendaLink();
-}).catch(() => { byId('agenda-link').hidden = true; });
 openExplainer();

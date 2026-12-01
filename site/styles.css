@@ -123,11 +123,16 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .agenda-details h3 { font-family: Georgia, "Times New Roman", serif; font-size: 24px; font-weight: 400; margin-bottom: 16px; }
 .agenda-details p { white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; margin-bottom: 12px; }
 .agenda-empty { color: var(--muted); font-size: 13px; margin-bottom: 0; }
-.public-presenters h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 8px; }
+.public-presenters h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 10px; }
 .public-presenters ul { list-style: none; padding: 0; margin: 0; font-size: 14px; }
-.public-presenters li + li { margin-top: 8px; }
-.public-talk-title { display: block; margin-bottom: 4px; overflow-wrap: anywhere; }
-.public-talk-abstract { white-space: pre-line; overflow-wrap: anywhere; margin: 8px 0; }
+.public-presenters li + li { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.public-talk-title { display: block; font-size: 16px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.public-talk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.public-talk-presenter { color: var(--muted); }
+.public-talk-abstract { width: 100%; max-width: none; margin: 12px 0 0; }
+.public-talk-abstract-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+.public-talk-abstract p { margin: 0 0 8px; max-width: none; white-space: normal; overflow-wrap: anywhere; line-height: 1.62; color: var(--ink); }
+.public-talk-abstract p:last-child { margin-bottom: 0; }
 .presentation-nudge { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 0; margin-bottom: 24px; border-block: 1px solid var(--line); }
 .presentation-nudge h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 23px; margin-bottom: 6px; }
 .presentation-nudge p { margin-bottom: 6px; font-size: 13px; }
@@ -154,7 +159,13 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .visibility-options label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; cursor: pointer; }
 .visibility-options input { margin: 0; width: 16px; height: 16px; accent-color: var(--link); }
 .presentation-visibility .presentation-help { margin: 2px 0 0; max-width: 650px; }
-.talk-visibility { display: inline-block; color: var(--muted); font-size: 11px; border: 1px solid var(--line); padding: 1px 6px; margin-bottom: 8px; }
+.talk-visibility { display: inline-block; color: var(--muted); font-size: 11px; border: 1px solid var(--line); padding: 1px 6px; border-radius: 2px; }
+.talk-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 8px; }
+.talk-flag { display: inline-block; font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 2px; border: 1px solid var(--line); color: var(--muted); }
+.talk-flag.has-explainer { border-color: #b7cfe5; background: #eef4fa; color: var(--link); }
+.talk-ext-link { font-size: 12px; }
+.talk-title-link { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.talk-title-link:hover { color: #002e52; }
 .materials-disclosure { border-block: 1px solid var(--line); margin: 4px 0 18px; }
 .materials-disclosure > summary { cursor: pointer; color: var(--link); font-size: 14px; font-weight: 500; padding: 14px 0; }
 .materials-disclosure > .presentation-help { margin: 0 0 18px; }
@@ -177,11 +188,14 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .agenda-order-note { text-align: left; color: var(--muted); font-size: 12px; padding: 0 0 10px; }
 .talk-table th, .talk-table td { text-align: left; padding: 12px 14px; font-size: 13px; vertical-align: top; overflow-wrap: anywhere; }
 .talk-table thead th { font-size: 12px; color: var(--muted); font-weight: 500; border-bottom: 1px solid #9aa7b4; }
-.talk-table th:first-child { width: 17%; padding-left: 0; }
-.talk-table th:nth-child(2) { width: 18%; }
-.talk-table th:nth-child(3) { width: 37%; }
+.talk-table th:first-child { width: 19%; padding-left: 0; }
+.talk-table th:nth-child(2) { width: 17%; }
+.talk-table th:nth-child(3) { width: 49%; }
+.talk-table th:nth-child(4) { width: 15%; }
 .talk-table tbody th { font-weight: 500; }
 .talk-table tbody td, .talk-table tbody th { border-bottom: 1px solid var(--line); }
+.talk-table tbody tr.has-abstract td, .talk-table tbody tr.has-abstract th { border-bottom: 0; padding-bottom: 6px; }
+.talk-table tbody td.talk-abstract-cell { padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
 .talk-presenter-email { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .talk-presenter + .talk-presenter { margin-top: 14px; }
 .co-presenters { margin: 18px 0; }
@@ -209,9 +223,11 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .duration-label-presentation { color: #193f68; }
 .duration-label-questions { color: #805a19; }
 .talk-duration-pending { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
-.talk-abstract summary { cursor: pointer; color: var(--link); }
-.talk-abstract p { white-space: pre-line; margin: 10px 0 0; font-size: 13px; }
-.talk-material > a { display: inline-block; margin-bottom: 8px; }
+.talk-abstract { width: 100%; max-width: none; }
+.talk-abstract-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.talk-abstract p { white-space: normal; max-width: none; margin: 0 0 8px; font-size: 13.5px; line-height: 1.6; color: var(--ink); }
+.talk-abstract p:last-child { margin-bottom: 0; }
+.talk-material > a { display: block; margin-bottom: 8px; }
 .material-download button { padding: 0; text-align: left; font-size: 13px; min-height: 32px; }
 #home-notice { background: none; padding: 0; margin-bottom: 24px; }
 #home-notice.error { color: #8e3027; }
@@ -579,7 +595,10 @@ td.unavailable { color: #8e4033; }
   .talk-table, .talk-table tbody { display: block; }
   .talk-table caption { display: block; }
   .talk-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .talk-table tbody tr.has-abstract { padding-bottom: 10px; }
+  .talk-table tbody tr.talk-abstract-row { grid-template-columns: 1fr; padding: 0 0 16px; border-top: 0; }
   .talk-table tbody th, .talk-table tbody td { display: block; width: auto; padding: 0; border: 0; }
+  .talk-table tbody td.talk-abstract-cell { padding: 0; border: 0; grid-column: 1 / -1; }
   .talk-table tbody th:first-child { width: auto; }
   .talk-table tbody th, .talk-description, .talk-timeslot { grid-column: 1 / -1; }
   .talk-table .agenda-open-slot > th { display: none; }
