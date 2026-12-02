@@ -13,6 +13,8 @@ import seminar
 from server import Store, create_server
 from models import User
 
+seminar.now = lambda: '2026-10-23T12:00:00+00:00'
+
 with tempfile.TemporaryDirectory() as directory:
     store = Store(Path(directory) / 'qa.sqlite3')
     config = seminar.read_json(seminar.ROOT / 'tests/fixtures/programme.json')

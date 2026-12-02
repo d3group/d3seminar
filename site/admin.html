@@ -51,11 +51,11 @@
       </details>
       <details class="admin-editor">
         <summary>Edit the event programme</summary>
-        <p class="admin-help">Topics, presenters, room and agenda appear to invited participants after the date is confirmed. Editing them preserves availability. Saving does not send an email.</p>
+        <p class="admin-help">Topics, presenters, room and agenda appear to invited participants after the date is confirmed; the room also appears on public talks. Editing them preserves availability. Saving does not send an email.</p>
         <form id="programme-form" class="programme-form">
           <label for="edit-topic">Topic</label><input id="edit-topic" maxlength="300">
           <label for="edit-presenters">Presenters</label><input id="edit-presenters" maxlength="500" placeholder="Names, separated by commas">
-          <label for="edit-room">Room</label><input id="edit-room" maxlength="300">
+          <label for="edit-room">Room / Location &amp; address</label><input id="edit-room" maxlength="300" placeholder="e.g. SR 321, Sanderring 2">
           <label for="edit-agenda">Short agenda</label><textarea id="edit-agenda" rows="4" maxlength="2000" placeholder="One item per line"></textarea>
           <button class="secondary" type="submit">Save programme</button>
         </form>
@@ -72,6 +72,15 @@
         <label for="user-name">Full name</label><input id="user-name" required maxlength="120" autocomplete="off">
         <label for="user-email">Email</label><input id="user-email" type="email" autocomplete="off"><small>An email is required when joining an event.</small>
         <label for="user-role">Role</label><select id="user-role"><option>PhD</option><option>Professor</option><option>Postdoc</option><option>Research assistant</option><option>Associated member</option><option>Secretary</option><option>Unconfirmed</option></select>
+        <label for="user-department">Department / Chair <small>(optional)</small></label><input id="user-department" list="department-options" maxlength="160" autocomplete="off" placeholder="e.g. Chair of Information Systems and Business Analytics">
+        <datalist id="department-options">
+          <option value="Chair of Information Systems and Business Analytics"></option>
+          <option value="Chair of Logistics and Quantitative Methods"></option>
+          <option value="Chair of Information Systems Engineering"></option>
+          <option value="Chair of Business Informatics and AI in Business"></option>
+          <option value="Junior Professorship of Marketing Analytics"></option>
+          <option value="Chair of Business Journalism and Business Communication"></option>
+        </datalist>
         <fieldset id="user-events"><legend>Events</legend><p class="admin-help">Leave all unchecked to keep this person as a draft.</p></fieldset>
         <label class="consent"><input id="user-organizer" type="checkbox">Organizer access</label>
         <p class="admin-help">Organizers manage users, event dates, running orders and the email queue. Talk details stay with their authors. Keep at least one organizer.</p>
@@ -82,36 +91,28 @@
     </section>
     <section id="panel-email" hidden aria-labelledby="email-heading">
       <section class="mail-controls"><h2 id="email-heading">Email</h2>
-        <p class="admin-help">Choose an email, edit the draft, then preview and queue it. Send from your computer when you are ready.</p>
-        <details class="mail-outlines" open><summary>Email outlines</summary>
-          <ol>
-            <li><strong>Initial outreach</strong> · Once per person. Ask for Seminar 1 preferences by the deadline; invite optional responses for the other events.</li>
-            <li><strong>Availability invitation</strong> · Ask everyone in the selected event to choose their dates, with a deadline and personal link.</li>
-            <li><strong>Reminder</strong> · Follow up with invited people who have not finished responding.</li>
-            <li><strong>Talk proposal request</strong> · Encourage PhD participants to propose a talk, or reserve a later seminar with a provisional title.</li>
-            <li><strong>Date confirmation</strong> · Share the finalized schedule and location, with a calendar invitation attached.</li>
-          </ol>
-        </details>
-        <form id="mail-preview-form" class="save-actions">
-          <label for="mail-kind">Email type</label>
-          <select id="mail-kind" aria-describedby="mail-kind-help"><option value="initial">Initial outreach · one time</option><option value="invite">Availability invitation</option><option value="remind">Reminder · unfinished responses</option><option value="present">PhD talk proposal nudge</option><option value="confirm">Final confirmations and calendar</option></select>
-          <label for="mail-event">Event</label><select id="mail-event"><option value="next">Next seminar</option></select>
-        </form>
-        <p id="mail-kind-help" class="admin-help" hidden>Asks for Seminar 1 availability, with an optional invitation to respond for the other events. Sent once per person for this series.</p>
+        <p class="admin-help">Compose one programme-wide email across all active events, choose the audience, optionally attach calendar invitations for confirmed upcoming events, then preview and queue it. Send from your computer when you are ready.</p>
         <section class="mail-draft" aria-labelledby="draft-heading">
           <div class="dashboard-summary"><h3 id="draft-heading">Email draft</h3><button id="reload-draft" class="text-button" type="button">Reload saved draft</button></div>
           <p id="draft-notice" class="notice" role="status" aria-live="polite" hidden></p>
           <div class="mail-draft-layout">
           <form id="mail-draft-form" hidden>
             <label for="mail-audience">Audience</label>
-            <select id="mail-audience" aria-describedby="mail-audience-help"><option value="all">Everyone</option><option value="professors">Professors only</option></select>
-            <p id="mail-audience-help" class="admin-help">Saved with this draft. The email type still applies: reminders go only to unfinished responses; talk requests go only to eligible PhD participants.</p>
+            <select id="mail-audience" aria-describedby="mail-audience-help">
+              <option value="all">Everyone</option>
+              <option value="unanswered">Unanswered availability</option>
+              <option value="professors">Professors only</option>
+              <option value="students">PhD students only</option>
+            </select>
+            <p id="mail-audience-help" class="admin-help">Saved with this draft. Each active participant across active events receives at most one copy.</p>
+            <label class="consent"><input id="mail-calendar" type="checkbox"> Attach calendar invitations (.ics) for confirmed upcoming events</label>
+            <div class="draft-presets"><span class="draft-presets-label">Load template from Seminar 1:</span><div id="draft-presets"></div></div>
             <label for="draft-subject">Subject</label><input id="draft-subject" type="text" maxlength="250" required>
             <label for="draft-body">Message</label><textarea id="draft-body" rows="17" maxlength="20000" spellcheck="true" required></textarea>
-            <p class="hint">Use **text** for bold, for example **{deadline}**.</p>
+            <p class="hint">Use **text** for bold, for example **{semester}**.</p>
             <details class="draft-placeholders"><summary>Insert names, dates or links</summary><p class="admin-help">Place the cursor in the subject or message, then select a detail to insert. Each recipient gets their own values.</p><div id="draft-fields"></div></details>
             <p id="draft-required" class="admin-help"></p>
-            <p class="admin-help">Test labels, the personal-link privacy note and confirmation calendar attachments are added automatically.</p>
+            <p class="admin-help">Test labels, the personal-link privacy note and selected calendar attachments are added automatically.</p>
             <div class="save-actions"><button id="save-draft" class="primary" type="submit">Save draft</button><button id="default-draft" class="text-button" type="button">Use default wording</button></div>
           </form>
           <aside id="draft-example" class="draft-example" aria-labelledby="draft-example-heading" hidden>
@@ -129,7 +130,7 @@
           </aside>
           </div>
         </section>
-        <button id="preview-emails" class="secondary" type="submit" form="mail-preview-form" disabled>Preview recipients and emails</button>
+        <button id="preview-emails" class="secondary" type="button" disabled>Preview recipients and emails</button>
         <p id="mail-notice" class="notice" role="status" hidden></p>
         <section id="mail-review" class="admin-review" aria-label="Email previews" hidden>
           <p id="mail-count"></p><div id="mail-messages"></div>
@@ -142,12 +143,11 @@
         <p class="admin-help">Ready messages wait for the local sender. Attempted messages need a delivery check before any retry. Cancel stops messages that have not been claimed for sending.</p>
         <div id="mail-batches"></div>
       </section>
-      <details class="mail-steps"><summary>Terminal commands</summary><p>These commands prepare email previews. Add <code>--send</code> to deliver after entering your JMU password.</p>
-        <dl><dt>First outreach to the group</dt><dd><code>python3 scripts/mailer.py initial</code></dd>
-        <dt>Invite the group to the next seminar</dt><dd><code>python3 scripts/mailer.py invite</code></dd>
-        <dt>Remind only people with unfinished answers</dt><dd><code>python3 scripts/mailer.py remind</code></dd>
-        <dt>Nudge students to add a talk or later placeholder</dt><dd><code>python3 scripts/mailer.py present</code></dd>
-        <dt>After finalizing, send the selected event’s time and calendar file to everyone</dt><dd><code id="confirm-command"></code></dd></dl>
+      <details class="mail-steps"><summary>Terminal commands</summary><p>These commands prepare email previews locally. Add <code>--send</code> to deliver after entering your JMU password.</p>
+        <dl>
+          <dt>Preview or send queued batches</dt><dd><code>python3 scripts/mailer.py queued</code></dd>
+          <dt>Preview or send the saved draft directly</dt><dd><code>python3 scripts/mailer.py draft</code></dd>
+        </dl>
         <p>Repeated commands skip messages already sent or attempted. Test mode allows delivery only to your test address.</p>
       </details>
     </section>

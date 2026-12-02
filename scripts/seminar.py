@@ -444,53 +444,46 @@ def open_page(args):
         subprocess.run(['open', url], check=True)
 
 
+TITLE_PREFIX_RE = re.compile(r'^(?:(?:Jun\.-Prof\.|Prof\.|Dr\.|PD|rer\.|nat\.|pol\.|habil\.)\s+)+', re.IGNORECASE)
+
+
+def given_name(name):
+    cleaned = TITLE_PREFIX_RE.sub('', (name or '').strip()).strip()
+    return (cleaned or (name or '').strip()).split()[0]
+
+
 def invitation_url(config, invite):
     return config['site_url'] + 'event.html?' + urlencode(dict(event=config.get('event_id', 'seminar-1'))) + '#' + urlencode(dict(token=invite['token']))
 
 
-def message_content(config, local, invite, kind, state=None, later=None, draft=None, calendar_events=None):
-    poll = invite['poll']
-    state = state or {}
-    draft = draft if draft is not None else mail_templates.default_template(kind, config)
-    onsite_note = ''
-    if config.get('kind') == 'onsite' and kind != 'confirm':
-        hours = poll.get('daily_hours')
-        timing = f', {daily_hours_label(hours)}' if hours else ''
-        onsite_note = f' Each option covers {poll["duration_days"]} consecutive dates{timing}. Please respond for the whole meeting.'
-    if kind == 'confirm' or kind in {'present', 'invite'} and state.get('final_event'):
-        event = state.get('final_event')
-        if not event:
-            raise ValueError('Finalize a time for everyone before sending confirmations.')
-        details = when(event, poll['timezone'])
-        programme = event.get('programme', {})
-        details += ''.join('\n' + programme[key] for key in ('topic', 'presenters', 'agenda') if programme.get(key))
-    else:
-        details = '\n'.join(when(slot, poll['timezone'], poll.get('daily_hours')) for slot in poll['slots'])
-    deadline = datetime.fromisoformat(poll['deadline']).astimezone(ZoneInfo(poll['timezone']))
-    test_note = 'This is an MVP test sent only to you. All dates below are test options.\n\n' if config['test_mode'] else ''
-    presentation_url = config['site_url'] + 'agenda.html?' + urlencode(dict(present=config.get('event_id', 'seminar-1'))) + '#' + urlencode(dict(token=invite['token']))
+def message_content(config, local, invite, draft=None, schedule_text='', calendar_events=None):
+    draft = draft if draft is not None else mail_templates.default_template(config)
+    if not schedule_text and 'poll' in invite:
+        poll = invite['poll']
+        schedule_text = '\n'.join(when(slot, poll['timezone'], poll.get('daily_hours')) for slot in poll['slots'])
+    test_note = 'This is an MVP test sent only to you. All dates below are test options.\n\n' if config.get('test_mode') else ''
     programme_url = config['site_url'] + '#' + urlencode(dict(token=invite['token']))
-    links = {invitation_url(config, invite):'Open your personal invitation', programme_url:'View all events', presentation_url:'Add your presentation'}
-    later_options = ''
-    if kind == 'present':
-        if invite.get('role') != 'student':
-            raise ValueError('Presentation nudges are for students only.')
-        if later:
-            later_options = 'Not ready for the next seminar? Reserve a later seminar with a provisional title. You can develop it into a full talk later.\n'
-            for event in later:
-                link = config['site_url'] + 'agenda.html?' + urlencode(dict(present=event['id'], placeholder='1')) + '#' + urlencode(dict(token=invite['token']))
-                later_options += event['name'] + ': ' + link + '\n'
-                links[link] = 'Reserve ' + event['name']
-        else:
-            later_options = 'If you cannot present at this seminar, please contact me to plan a contribution.'
-    values = dict(name=invite['name'], first_name=invite['name'].strip().split()[0], event_name=config.get('name', poll['title']),
-                  semester=config.get('semester', ''), schedule=details,
-                  location=state['final_event']['location'] if kind == 'confirm' else poll['location'],
-                  deadline=f'{deadline:%A, %d %B %Y at %H:%M} ({poll["timezone"]})', onsite_note=onsite_note,
-                  invitation_link=invitation_url(config, invite), programme_link=programme_url, presentation_link=presentation_url,
-                  later_options=later_options.strip(), sender_name=local['sender_name'], sender_email=local['sender_email'])
-    subject, body = mail_templates.render(draft, kind, values)
-    subject = ('[TEST] ' if config['test_mode'] else '') + subject
+    presentation_url = config['site_url'] + 'agenda.html#' + urlencode(dict(token=invite['token']))
+    invite_url = invitation_url(config, invite) if config.get('event_id') else programme_url
+    links = {
+        programme_url: 'View all events',
+        presentation_url: 'Add your presentation',
+    }
+    if invite_url not in links:
+        links[invite_url] = 'Open your personal invitation'
+    values = dict(
+        name=invite['name'],
+        first_name=given_name(invite['name']),
+        semester=config.get('semester', ''),
+        schedule=schedule_text,
+        programme_link=programme_url,
+        presentation_link=presentation_url,
+        invitation_link=invite_url,
+        sender_name=local['sender_name'],
+        sender_email=local['sender_email'],
+    )
+    subject, body = mail_templates.render(draft, values)
+    subject = ('[TEST] ' if config.get('test_mode') else '') + subject
     body = test_note + body.strip() + '\n\nPlease keep your personal links private; anyone with them can update your responses and presentations.\n'
     bold = r'\*\*([^\n]+?)\*\*'
     safe_body = re.sub(bold, r'<strong>\1</strong>', html.escape(body))
@@ -502,54 +495,24 @@ def message_content(config, local, invite, kind, state=None, later=None, draft=N
     html_body = ('<html><body><div style="font:15px/1.7 Arial,sans-serif;max-width:600px;color:#152d35">'
                  + paragraphs + '</div></body></html>')
     attachments = []
-    if kind in {'confirm', 'invite'} and state.get('final_event'):
-        scheduled = calendar_events or [dict(event=state['final_event'], finalized_at=state.get('finalized_at'))]
-        for meeting in scheduled:
-            event = meeting['event']
-            event_id = meeting.get('event_id', config.get('event_id', 'seminar-1'))
-            calendar_links = [(label, config['site_url'] + 'agenda.html?' + urlencode({key:event_id})
-                               + '#' + urlencode(dict(token=invite['token'])))
-                              for label, key in [('View agenda', 'event'), ('Add your talk', 'present')]]
-            sessions = calendar_sessions(event)
-            for uid, start, end, title in sessions:
-                single = {key:value for key,value in event.items() if key not in {'daily_hours', 'duration_days', 'calendar_buffer_minutes'}}
-                single.update(campaign_id=uid, start=start.isoformat(), end=end.isoformat(), title=title, calendar_links=calendar_links)
-                if len(scheduled) == len(sessions) == 1:
-                    single['calendar_description'] = body
-                attachments.append(dict(name='d3-seminar.ics', method='REQUEST', links=calendar_links, calendar_buffer_minutes=event.get('calendar_buffer_minutes', 0),
-                    content=calendar_bytes(single, meeting.get('finalized_at'), local['sender_email'], invite['email']).decode()))
-        if len(attachments) > 1:
-            for index, attachment in enumerate(attachments, 1):
-                attachment['name'] = f'd3-seminar-{index}.ics'
+    for meeting in calendar_events or []:
+        event = meeting['event']
+        event_id = meeting.get('event_id', config.get('event_id', 'seminar-1'))
+        calendar_links = [(label, config['site_url'] + 'agenda.html?' + urlencode({key:event_id})
+                           + '#' + urlencode(dict(token=invite['token'])))
+                          for label, key in [('View agenda', 'event'), ('Add your talk', 'present')]]
+        sessions = calendar_sessions(event)
+        for uid, start, end, title in sessions:
+            single = {key:value for key,value in event.items() if key not in {'daily_hours', 'duration_days', 'calendar_buffer_minutes'}}
+            single.update(campaign_id=uid, start=start.isoformat(), end=end.isoformat(), title=title, calendar_links=calendar_links)
+            if len(calendar_events) == len(sessions) == 1:
+                single['calendar_description'] = body
+            attachments.append(dict(name='d3-seminar.ics', method='REQUEST', links=calendar_links, calendar_buffer_minutes=event.get('calendar_buffer_minutes', 0),
+                content=calendar_bytes(single, meeting.get('finalized_at'), local['sender_email'], invite['email']).decode()))
+    if len(attachments) > 1:
+        for index, attachment in enumerate(attachments, 1):
+            attachment['name'] = f'd3-seminar-{index}.ics'
     return dict(to=invite['email'], subject=subject, body=body, html=html_body, attachments=attachments)
-
-
-def eligible(invite, response, kind, state=None):
-    if kind not in {'initial', 'invite', 'remind', 'confirm', 'present'}:
-        return False
-    deliveries = invite.get('deliveries', {})
-    state = state or {}
-    answers = {key:value for key,value in (response or {}).get('answers', {}).items() if value in {'available', 'unavailable'}}
-    revision = invite['revision']
-    initial_key = 'initial:' + invite['poll']['campaign_id']
-    key = initial_key if kind == 'initial' else kind + ':' + revision
-    if kind == 'confirm':
-        if not state.get('final_event'):
-            return False
-        key = 'confirm:' + state['finalized_at']
-    elif kind == 'present':
-        if invite.get('role') != 'student':
-            return False
-    elif kind == 'invite' and state.get('final_event'):
-        key = 'confirm:' + state['finalized_at']
-    else:
-        if state.get('final_event') or state.get('availability_closed'):
-            return False
-        if kind == 'remind' and all(answers.get(slot['id']) for slot in active_slots(invite['poll'], state)):
-            return False
-        if kind == 'remind' and not any(deliveries.get(key, {}).get('status') == 'sent' for key in ('invite:' + revision, initial_key)):
-            return False
-    return key if key not in deliveries else False
 
 
 def main():

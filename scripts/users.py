@@ -58,8 +58,8 @@ def roster(session, schemas):
             person = json.loads(value)
             if person['active']:
                 memberships.setdefault(person['id'], []).append(event_id)
-    fields = ('id', 'name', 'email', 'role', 'role_status', 'is_organizer', 'is_archived')
-    people = [dict({key:getattr(user, key) for key in fields}, events=memberships.get(user.id, []))
+    fields = ('id', 'name', 'email', 'role', 'department', 'role_status', 'is_organizer', 'is_archived')
+    people = [dict({key:getattr(user, key) for key in fields}, department=user.department or '', events=memberships.get(user.id, []))
               for user in session.scalars(select(User).order_by(User.name, User.id))]
     return dict(users=people, version=seminar.event_revision(people))
 
@@ -70,12 +70,18 @@ def listing(organizer):
 
 
 def save(organizer, data, version, actor_token=None):
-    fields = {'id', 'name', 'email', 'role', 'is_organizer', 'is_archived', 'events'}
+    fields = {'id', 'name', 'email', 'role', 'department', 'is_organizer', 'is_archived', 'events'}
     if not isinstance(data, dict) or data.keys() - fields:
         raise ValueError('Provide only the user profile and permissions.')
     name, address, role = data.get('name'), data.get('email'), data.get('role')
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120 or any(ord(c)<32 for c in name):
         raise ValueError('Enter a name of 1–120 characters.')
+    department = data.get('department', '')
+    if department is None:
+        department = ''
+    if not isinstance(department, str) or len(department.strip()) > 160 or any(ord(c) < 32 for c in department):
+        raise ValueError('Enter a department of up to 160 characters.')
+    department = department.strip() or None
     if address is not None and not isinstance(address, str):
         raise ValueError('Enter a valid email address.')
     address = seminar.email_address(address) if address else None
@@ -115,7 +121,7 @@ def save(organizer, data, version, actor_token=None):
             session.add(user)
         elif user.is_organizer and not appointed and not any(p['id']!=user.id and p['is_organizer'] and not p['is_archived'] and p['events'] for p in before['users']):
             raise ValueError('Keep at least one active organizer. Appoint someone else first.')
-        user.name, user.email, user.role = name.strip(), address, role
+        user.name, user.email, user.role, user.department = name.strip(), address, role, department
         user.is_organizer, user.is_archived = appointed, archived
         user.role_status = 'confirmed'
         session.flush()
@@ -140,7 +146,7 @@ def save(organizer, data, version, actor_token=None):
                     (seminar.now(), json.dumps(dict(records=[old], state=json.loads(state) if state else {}))))
                 record = dict(old, poll=poll, revision=seminar.event_revision(poll), answers={}, comment='', updated_at='')
             record.update(name=user.name, email=user.email, role={'Professor':'professor', 'PhD':'student'}.get(role, 'member'),
-                          token_hash=seminar.digest(user.token), active=active)
+                          academic_role=role, department=user.department or '', token_hash=seminar.digest(user.token), active=active)
             if active:
                 organizer.stores[event_id].validate(record)
             connection.exec_driver_sql(f'INSERT INTO {schema}.invitations (id, token_hash, data) VALUES (?, ?, ?) '
@@ -224,7 +230,8 @@ def stage(csv_file, database):
                         if row[key] and row[key] in seen[key]:
                             raise ValueError(f'Row {index}: duplicate {key}.')
                         seen[key].add(row[key])
-                    session.merge(User(**dict(row, email=row['email'] or None)))
+                    existing = session.get(User, row['id'])
+                    session.merge(User(**dict(row, email=row['email'] or None, department=existing.department if existing else None)))
                 with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='', dir=csv_file.parent,
                                                  prefix='.attendees-', delete=False) as stream:
                     temporary = Path(stream.name)

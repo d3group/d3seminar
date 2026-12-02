@@ -1,6 +1,6 @@
 import {apiFetch, loadConfig, apiUrl, serviceNotice} from './api.js';
 import {renderCalendar} from './calendar.js';
-import {$, availabilityCard, availabilityChoice, germanSlotLabel, selectEvent, activeEventId, dailyHoursLabel, preserveInvitationLinks, eventHref, answeredCount, activeSlots, responseComplete, eventFinished, nextEvent, loadProgramme, programmeProgress, showSavedResponse, renderProgramme} from './shared.js';
+import {$, firstName, availabilityCard, availabilityChoice, germanSlotLabel, selectEvent, activeEventId, dailyHoursLabel, preserveInvitationLinks, eventHref, answeredCount, activeSlots, responseComplete, eventFinished, nextEvent, eventOver, loadProgramme, programmeProgress, showSavedResponse, renderProgramme} from './shared.js';
 preserveInvitationLinks(new URLSearchParams(location.hash.slice(1)).get('token'));
 let config, poll, token, programme = [], saving = false, availabilityCalendar;
 let disabledSlots = new Set();
@@ -29,7 +29,7 @@ function greet(firstName, message, completed = false) {
 
 function renderIntroduction(invitation) {
   const completed = responseComplete(invitation);
-  greet(invitation.name.trim().split(/\s+/)[0], completed
+  greet(firstName(invitation.name), completed
     ? 'Thank you for setting your preferences.'
     : 'Please mark all the times that work for you', completed);
   $('poll-deadline').hidden = completed;
@@ -244,12 +244,12 @@ async function start() {
   if (state.final_event) {
     $('status-pill').textContent = 'Confirmed';
     $('card-title').textContent = 'Confirmed date';
-    greet(invitation.name.trim().split(/\s+/)[0], 'We found a time everyone can attend.');
+    greet(firstName(invitation.name), 'We found a time everyone can attend.');
     const event = state.final_event;
     $('final-session').hidden = false;
     $('final-time').textContent = `${germanSlotLabel(event, poll.timezone, poll.daily_hours)} · ${poll.timezone}`;
     $('session-location').textContent = event.location;
-    renderProgramme($('final-programme'), state.programme);
+    renderProgramme($('final-programme'), state.programme, 'h4', {over:eventOver(poll, event)});
     $('calendar').hidden = false;
     $('poll-deadline').hidden = true;
     notice('The time is finalized. Please contact Aabhash if your availability changes.');
@@ -260,7 +260,7 @@ async function start() {
   if (state.availability_closed) {
     $('status-pill').textContent = 'Closed';
     $('card-title').textContent = 'Your saved availability';
-    greet(invitation.name.trim().split(/\s+/)[0], 'Availability is closed. Your saved choices are shown below.');
+    greet(firstName(invitation.name), 'Availability is closed. Your saved choices are shown below.');
     $('poll-deadline').hidden = true;
     $('poll-help').hidden = true;
     $('response-form').querySelectorAll('input[type="radio"]').forEach(input => input.disabled = true);

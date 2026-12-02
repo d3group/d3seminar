@@ -2,10 +2,29 @@ import {apiFetch} from './api.js';
 
 export const $ = id => document.getElementById(id);
 
+export function firstName(name) {
+  const cleaned = String(name || '').trim().replace(/^(?:(?:Jun\.-Prof\.|Prof\.|Dr\.|PD|rer\.|nat\.|pol\.|habil\.)\s+)+/i, '').trim();
+  return (cleaned || String(name || '').trim()).split(/\s+/)[0] || '';
+}
+
 export function element(tag, text, className) {
   const node = document.createElement(tag); node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+export function locationIcon() {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('class', 'location-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const pin = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  pin.setAttribute('d', 'M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10Z');
+  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  dot.setAttribute('cx', '12'); dot.setAttribute('cy', '11'); dot.setAttribute('r', '2.2');
+  icon.append(pin, dot);
+  return icon;
 }
 
 export function selectEvent(config, id = 'seminar-1') {
@@ -21,6 +40,11 @@ export function activeEventId(config, id) {
     id = archived.successor_event_id;
   }
   return id || config.events[0]?.id;
+}
+
+export function eventOver(event, finalEvent = null, now = Date.now()) {
+  const slots = finalEvent ? [finalEvent] : event.slots || [];
+  return slots.length > 0 && slots.every(slot => Date.parse(slot.end) <= now);
 }
 
 export function nextSeminar(entries, now = Date.now()) {
@@ -296,11 +320,18 @@ export function ringArc(ring, index, part = 0, parts = 1) {
   return {radius, width, sweep, path};
 }
 
-export function renderProgramme(container, programme = {}, heading = 'h4') {
+export function renderProgramme(container, programme = {}, heading = 'h4', {over = false} = {}) {
   container.replaceChildren();
-  container.append(element(heading, programme.topic || 'Programme to follow'));
+  const hasDetails = ['topic', 'presenters', 'room', 'agenda'].some(key => programme?.[key]);
+  if (over && !hasDetails) {
+    container.hidden = true;
+    return;
+  }
+  if (programme?.topic || !over) {
+    container.append(element(heading, programme?.topic || 'Programme to follow'));
+  }
   for (const [key, label] of [['presenters', 'Presenters'], ['room', 'Room'], ['agenda', 'Agenda']]) {
-    if (!programme[key]) continue;
+    if (!programme?.[key]) continue;
     const text = document.createElement('p');
     text.append(element('strong', label + ': '), document.createTextNode(programme[key])); container.append(text);
   }

@@ -75,6 +75,7 @@ class User(Base):
     role_status = mapped_column(Text, nullable=False)
     is_organizer = mapped_column(Boolean, nullable=False, server_default='0')
     is_archived = mapped_column(Boolean, nullable=False, server_default='0')
+    department = mapped_column(Text, nullable=True)
 
 
 class MailBatch(Base):

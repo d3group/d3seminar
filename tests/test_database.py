@@ -34,7 +34,7 @@ class DatabaseTests(unittest.TestCase):
     def assert_current(self, engine):
         with engine.connect() as connection:
             context = MigrationContext.configure(connection)
-            self.assertEqual(context.get_current_revision(), '0006_material_links')
+            self.assertEqual(context.get_current_revision(), '0007_user_department')
             self.assertEqual(compare_metadata(context, Base.metadata), [])
 
     def test_adopts_legacy_databases_without_rewriting_any_rows(self):
@@ -47,7 +47,7 @@ class DatabaseTests(unittest.TestCase):
             db.execute('INSERT INTO presentation_files VALUES (?, ?, ?, ?, ?, ?)', ('c'*48, 'a'*24, 'slides', 'talk.pdf', 'application/pdf', b'%PDF-1.4\x00\xff'))
             db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', ('a'*24, 'Änne', 'anne@example.org', 'PhD', 'A'*43, 'confirmed'))
         before = self.snapshot()
-        before['users'] = [(*row, 0, 0) for row in before['users']]
+        before['users'] = [(*row, 0, 0, None) for row in before['users']]
         before['mail_batches'] = []
         before['mail_drafts'] = []
         before['material_links'] = []
@@ -135,3 +135,33 @@ class DatabaseTests(unittest.TestCase):
             raw = db.execute('SELECT data FROM poll_state').fetchone()[0]
             self.assertEqual(json.loads(raw), updated)
         self.assert_current(engine)
+
+    def test_department_migration_backfills_known_d3_members_across_users_and_invitations(self):
+        engine = database.make_engine(self.path)
+        self.addCleanup(engine.dispose)
+        database.upgrade(engine)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('ALTER TABLE users DROP COLUMN department')
+            db.execute("UPDATE alembic_version SET version_num='0006_material_links'")
+            rows = [
+                ('a'*24, 'Prof. Dr. Frederic Thiesse', 'f@example.org', 'Professor', 'F'*43, 'confirmed', 0, 0),
+                ('b'*24, 'Müge Dedeoğlu', 'm@example.org', 'PhD', 'M'*43, 'confirmed', 0, 0),
+                ('c'*24, 'Ada Lovelace', 'a@example.org', 'PhD', 'A'*43, 'confirmed', 0, 0),
+            ]
+            db.executemany(
+                'INSERT INTO users (id, name, email, role, token, role_status, is_organizer, is_archived) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                rows,
+            )
+            for uid, name, email, role, token, *_ in rows:
+                db.execute('INSERT INTO invitations VALUES (?, ?, ?)',
+                           (uid, uid, json.dumps({'id':uid, 'name':name, 'email':email, 'role':role, 'active':True})))
+        database.upgrade(engine)
+        with closing(sqlite3.connect(self.path)) as db:
+            depts = dict(db.execute('SELECT id, department FROM users').fetchall())
+            invs = {uid: json.loads(raw) for uid, raw in db.execute('SELECT id, data FROM invitations').fetchall()}
+        self.assertEqual(depts['a'*24], 'Chair of Information Systems Engineering')
+        self.assertEqual(depts['b'*24], 'Chair of Logistics and Quantitative Methods')
+        self.assertIsNone(depts['c'*24])
+        self.assertEqual(invs['a'*24]['department'], 'Chair of Information Systems Engineering')
+        self.assertEqual(invs['b'*24]['department'], 'Chair of Logistics and Quantitative Methods')
+        self.assertNotIn('department', invs['c'*24])

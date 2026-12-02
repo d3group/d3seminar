@@ -1,5 +1,5 @@
 import {apiFetch, loadConfig, apiUrl, serviceNotice} from './api.js';
-import {$, element, selectEvent, activeEventId, slotLabel, eventHref, preserveInvitationLinks, loadProgramme, renderProgramme, renderPresentationNudge, agendaSchedule, nextSeminar, eventDisclosure} from './shared.js';
+import {$, element, locationIcon, selectEvent, activeEventId, slotLabel, eventHref, preserveInvitationLinks, loadProgramme, renderProgramme, renderPresentationNudge, agendaSchedule, eventOver, nextSeminar, eventDisclosure} from './shared.js';
 
 const token = new URLSearchParams(location.hash.slice(1)).get('token');
 preserveInvitationLinks(token);
@@ -103,6 +103,50 @@ function timeCell(event, slot) {
   return cell;
 }
 
+const DEFAULT_AFFILIATION = 'University of Würzburg';
+const DEFAULT_SEMINAR_VENUE = 'SR 321, Sanderring 2, University of Würzburg';
+
+function formatVenue(event, room, fallbackLocation = '') {
+  const clean = value => {
+    const text = String(value || '').trim();
+    return !text || /location to be confirmed|test session/i.test(text) ? '' : text;
+  };
+  const place = clean(room) || clean(fallbackLocation);
+  if (!place) return event?.kind === 'onsite' || event?.daily_hours ? DEFAULT_AFFILIATION : DEFAULT_SEMINAR_VENUE;
+  return /university of w[üu]rzburg|jmu/i.test(place) ? place : `${place}, ${DEFAULT_AFFILIATION}`;
+}
+
+function formatPaperDateOnly(event, finalEvent) {
+  const zone = event.timezone || 'Europe/Berlin';
+  if (finalEvent) {
+    const day = value => new Intl.DateTimeFormat('de-DE', {timeZone:zone, day:'2-digit', month:'2-digit', year:'numeric'}).format(new Date(value));
+    if (event.daily_hours) {
+      const startDay = day(finalEvent.start), endDay = day(Date.parse(finalEvent.end) - 1);
+      return startDay === endDay ? startDay : `${startDay} – ${endDay}`;
+    }
+    return day(finalEvent.start);
+  }
+  const month = new Intl.DateTimeFormat('en-GB', {timeZone:zone, month:'long', year:'numeric'});
+  return [...new Set((event.slots || []).flatMap(item => [month.format(new Date(item.start)), month.format(new Date(Date.parse(item.end) - 1))]))].join(' · ');
+}
+
+function formatPaperDateTime(event, finalEvent, slot = null) {
+  const zone = event.timezone || 'Europe/Berlin';
+  if (finalEvent) {
+    if (event.daily_hours) {
+      const base = slotLabel(finalEvent, zone, event.daily_hours);
+      return slot?.start ? `${base} · Day ${slot.day}, ${slot.start}–${slot.end}` : base;
+    }
+    const day = new Intl.DateTimeFormat('en-GB', {timeZone:zone, weekday:'long', day:'numeric', month:'long', year:'numeric'}).format(new Date(finalEvent.start));
+    if (slot?.start) return `${day}, ${slot.start}–${slot.end}`;
+    const time = value => new Intl.DateTimeFormat('en-GB', {timeZone:zone, hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).format(new Date(value));
+    return `${day}, ${time(finalEvent.start)}–${time(finalEvent.end)}`;
+  }
+  const month = new Intl.DateTimeFormat('en-GB', {timeZone:zone, month:'long', year:'numeric'});
+  const months = [...new Set((event.slots || []).flatMap(item => [month.format(new Date(item.start)), month.format(new Date(Date.parse(item.end) - 1))]))].join(' · ');
+  return slot?.start ? `${months} · ${slot.start}–${slot.end}` : months;
+}
+
 function abstractParagraphs(text) {
   return String(text || '').trim().split(/\r?\n\s*\r?\n/).map(part => part.replace(/\r?\n+/g, ' ').trim()).filter(Boolean);
 }
@@ -122,9 +166,10 @@ function talkTitleElement(talk, {withToken = false, className = ''} = {}) {
 }
 
 function talkTable(event, talks, finalEvent, organizer) {
+  const over = eventOver(event, finalEvent);
+  if (over && !talks.length) return element('p', 'No talks recorded for this event.', 'agenda-empty');
   const table = element('table', '', 'talk-table');
-  const caption = element('caption', 'Draft running order', 'agenda-order-note');
-  caption.setAttribute('aria-label', 'Draft running order · ' + event.name); table.append(caption);
+  table.setAttribute('aria-label', 'Talks · ' + event.name);
   const schedule = agendaSchedule(event, talks, finalEvent);
   const head = element('thead', ''), headings = element('tr', '');
   for (const label of ['Presenter', 'Time slot', 'Talk & abstract', 'Slides']) {
@@ -133,7 +178,7 @@ function talkTable(event, talks, finalEvent, organizer) {
   head.append(headings); table.append(head);
   const body = element('tbody', '');
   const rows = talks.map((talk, index) => ({talk, slot:schedule.slots[index]}));
-  rows.push(...schedule.open.map(slot => ({slot})));
+  if (!over) rows.push(...schedule.open.map(slot => ({slot})));
   rows.sort((a, b) => a.slot.start && b.slot.start
     ? a.slot.day - b.slot.day || a.slot.start.localeCompare(b.slot.start)
     : Number(Boolean(b.slot.start)) - Number(Boolean(a.slot.start)));
@@ -187,7 +232,7 @@ function talkTable(event, talks, finalEvent, organizer) {
     details.append(talkTitleElement(talk, {withToken:true}));
     if (talk.presentation_minutes != null || talk.questions_minutes != null) details.append(durationBar(talk));
     const flags = element('div', '', 'talk-flags');
-    if (talk.status === 'placeholder') flags.append(element('span', 'Provisional title', 'talk-visibility'));
+    if (talk.status === 'placeholder' && !over) flags.append(element('span', 'Provisional title', 'talk-visibility'));
     flags.append(element('span', talk.visibility === 'public' ? 'Public' : 'Internal', 'talk-visibility'));
     if (talk.files?.explainer?.path) {
       flags.append(element('span', 'Explainer', 'talk-flag has-explainer'));
@@ -202,16 +247,21 @@ function talkTable(event, talks, finalEvent, organizer) {
     }
     details.append(flags);
     const paragraphs = abstractParagraphs(talk.abstract);
-    if (!paragraphs.length) details.append(element('p', 'Abstract to follow', 'material-pending'));
-    row.append(name, timeCell(event, slot), details, materialsCell(event, talk, 'slides'));
-    if (paragraphs.length) row.classList.add('has-abstract');
+    if (!paragraphs.length && !over) details.append(element('p', 'Abstract to follow', 'material-pending'));
+    const timeslot = timeCell(event, slot);
+    row.append(name, timeslot, details, materialsCell(event, talk, 'slides'));
+    if (paragraphs.length) {
+      row.classList.add('has-abstract');
+      name.rowSpan = 2;
+      timeslot.rowSpan = 2;
+    }
     body.append(row);
     if (paragraphs.length) {
       const abstractRow = element('tr', '', 'talk-abstract-row');
       const abstractCell = element('td', '', 'talk-abstract-cell');
-      abstractCell.colSpan = 4;
-      const abstract = element('div', '', 'talk-abstract');
-      abstract.append(element('span', 'Abstract', 'talk-abstract-label'), ...paragraphs.map(part => element('p', part)));
+      abstractCell.colSpan = 2;
+      const abstract = element('div', '', 'talk-abstract paper-abstract-block');
+      abstract.append(element('span', 'Abstract', 'talk-abstract-label paper-abstract-label'), ...paragraphs.map(part => element('p', part)));
       abstractCell.append(abstract); abstractRow.append(abstractCell); body.append(abstractRow);
     }
   }
@@ -271,22 +321,44 @@ async function moveToEvent(eventId, participantId, destinationId) {
   finally { saving = false; renderAgendas(); }
 }
 
-function presenterList(talks) {
+function presenterList(event, talks, finalEvent = null, room = '') {
   const section = element('section', '', 'public-presenters');
   section.append(element('h3', 'Public talks'));
   const list = element('ul', '');
+  const when = formatPaperDateOnly(event, finalEvent);
+  const venue = formatVenue(event, room || finalEvent?.location, event.location);
   for (const talk of talks) {
-    const row = element('li', '');
-    if (talk.title) row.append(talkTitleElement(talk, {withToken:false, className:'public-talk-title'}));
-    const meta = element('div', '', 'public-talk-meta');
-    meta.append(element('span', talk.name, 'public-talk-presenter'));
-    if (talk.files?.explainer?.path) meta.append(element('span', 'Explainer', 'talk-flag has-explainer'));
-    row.append(meta);
+    const row = element('li', '', 'paper-talk');
+    if (talk.title) row.append(talkTitleElement(talk, {withToken:false, className:'public-talk-title paper-title'}));
+    const author = element('p', '', 'paper-author');
+    const affiliation = talk.department
+      ? (/würzburg|wuerzburg/i.test(talk.department) ? talk.department : `${talk.department}, ${DEFAULT_AFFILIATION}`)
+      : DEFAULT_AFFILIATION;
+    author.append(element('strong', talk.name, 'public-talk-presenter'), element('span', affiliation, 'paper-affiliation'));
+    row.append(author);
+    if (talk.files?.explainer?.path) {
+      const flags = element('div', '', 'talk-flags');
+      flags.append(element('span', 'Explainer', 'talk-flag has-explainer'));
+      row.append(flags);
+    }
     const paragraphs = abstractParagraphs(talk.abstract);
+    const metaRow = (includeAbstract) => {
+      const head = element('div', '', 'paper-abstract-heading');
+      if (includeAbstract) head.append(element('span', 'Abstract', 'public-talk-abstract-label paper-abstract-label'));
+      if (when) head.append(element('span', when, 'paper-datetime'));
+      if (venue) {
+        const place = element('span', '', 'paper-venue venue-with-icon');
+        place.append(locationIcon(), document.createTextNode(venue));
+        head.append(place);
+      }
+      return head;
+    };
     if (paragraphs.length) {
-      const abstract = element('div', '', 'public-talk-abstract');
-      abstract.append(element('span', 'Abstract', 'public-talk-abstract-label'), ...paragraphs.map(part => element('p', part)));
+      const abstract = element('div', '', 'public-talk-abstract paper-abstract');
+      abstract.append(metaRow(true), ...paragraphs.map(part => element('p', part)));
       row.append(abstract);
+    } else if (when || venue) {
+      row.append(metaRow(false));
     }
     list.append(row);
   }
@@ -294,42 +366,52 @@ function presenterList(talks) {
   return section;
 }
 
-function renderEvent(event, invitation, error, publicTalks = [], open = false, publicFinal = null) {
+function renderEvent(event, invitation, error, publicTalks = [], open = false, publicFinal = null, publicRoom = '') {
   const finalEvent = invitation?.state.final_event || publicFinal;
+  const room = invitation?.state.programme?.room || publicRoom || '';
+  const over = eventOver(event, finalEvent);
   const row = element('article', '', 'agenda-event'); row.dataset.event = event.id;
   const heading = element('div', '', 'agenda-event-heading');
   const title = element('h2', event.name); title.id = 'agenda-' + event.id; title.tabIndex = -1;
   row.setAttribute('aria-labelledby', title.id); heading.append(title);
-  const month = new Intl.DateTimeFormat('en-GB', {timeZone:event.timezone, month:'long', year:'numeric'});
-  const months = [...new Set(event.slots.flatMap(slot => [month.format(new Date(slot.start)), month.format(new Date(Date.parse(slot.end) - 1))]))].join(' · ');
-  heading.append(element('p', finalEvent ? slotLabel(finalEvent, event.timezone, event.daily_hours) : months, 'agenda-timing'));
-  if (finalEvent) heading.append(element('span', 'Confirmed', 'agenda-date-status'));
-  const header = element('div', '', 'agenda-event-header');
-  const actions = element('div', '', 'agenda-event-actions');
-  const link = element('a', finalEvent ? 'Event details' : 'View event', 'text-link');
-  link.href = eventHref(event.id, error ? null : token);
-  link.setAttribute('aria-label', `${link.textContent} for ${event.name}`); actions.append(link);
-  if (canPresent(invitation) && (!invitation.presentations_locked || invitation.presentation?.title || invitation.editable_presentations?.length)) {
-    const edit = element('button', invitation.presentations_locked ? 'View your talk' : invitation.presentation?.title || invitation.editable_presentations?.length ? 'Edit your talk' : 'Add a talk', 'secondary');
-    edit.type = 'button'; edit.dataset.present = event.id; edit.disabled = saving;
-    edit.addEventListener('click', () => openEditor(event.id)); actions.append(edit);
+  const meta = element('div', '', 'agenda-event-meta');
+  meta.append(element('p', formatPaperDateTime(event, finalEvent), 'agenda-timing'));
+  const venue = formatVenue(event, room || finalEvent?.location, event.location);
+  if (venue) {
+    const place = element('p', '', 'agenda-venue venue-with-icon');
+    place.append(locationIcon(), document.createTextNode(venue));
+    meta.append(place);
   }
-  header.append(actions);
-  if (invitation?.is_organizer) {
-    const manage = element('a', 'Organize event', 'text-link');
-    manage.href = 'admin.html?' + new URLSearchParams({event:event.id}) + '#' + new URLSearchParams({token});
-    actions.append(manage);
+  heading.append(meta);
+  const content = element('div', '', 'event-content');
+  if (invitation) {
+    const header = element('div', '', 'agenda-event-header');
+    const actions = element('div', '', 'agenda-event-actions');
+    const link = element('a', finalEvent ? 'Event details' : 'View event', 'text-link');
+    link.href = eventHref(event.id, error ? null : token);
+    link.setAttribute('aria-label', `${link.textContent} for ${event.name}`); actions.append(link);
+    if (canPresent(invitation) && (!invitation.presentations_locked || invitation.presentation?.title || invitation.editable_presentations?.length)) {
+      const edit = element('button', invitation.presentations_locked ? 'View your talk' : invitation.presentation?.title || invitation.editable_presentations?.length ? 'Edit your talk' : 'Add a talk', 'secondary');
+      edit.type = 'button'; edit.dataset.present = event.id; edit.disabled = saving;
+      edit.addEventListener('click', () => openEditor(event.id)); actions.append(edit);
+    }
+    header.append(actions);
+    if (invitation.is_organizer) {
+      const manage = element('a', 'Organize event', 'text-link');
+      manage.href = 'admin.html?' + new URLSearchParams({event:event.id}) + '#' + new URLSearchParams({token});
+      actions.append(manage);
+    }
+    content.append(header);
   }
-  const content = element('div', '', 'event-content'); content.append(header);
   const details = element('section', '', 'agenda-details');
   const pending = config.service_status !== 'ready';
   if (pending) details.append(element('p', config.service_status === 'pending' ? 'Agenda to follow.' : 'Agenda temporarily unavailable.', 'agenda-empty'));
   else if (error) details.append(element('p', 'This agenda could not be loaded.', 'agenda-empty'));
-  else if (finalEvent && invitation) renderProgramme(details, invitation.state.programme, 'h3');
+  else if (finalEvent && invitation) renderProgramme(details, invitation.state.programme, 'h3', {over});
   if (details.childElementCount) content.append(details);
   const talks = invitation?.presentations || publicTalks;
   if (!error && !pending) content.append(invitation ? talkTable(event, talks, finalEvent, invitation.is_organizer && !invitation.presentations_locked)
-    : talks.length ? presenterList(talks) : element('p', 'No public talks yet.', 'agenda-empty'));
+    : talks.length ? presenterList(event, talks, finalEvent, room) : element('p', 'No public talks yet.', 'agenda-empty'));
   row.append(eventDisclosure(heading, content, open, expanded => expandedEvents.set(event.id, expanded)));
   $('agenda-list').append(row);
   return row;
@@ -341,7 +423,7 @@ function renderAgendas() {
   const next = nextSeminar(programme);
   programme.forEach(entry => {
     const open = expandedEvents.get(entry.event.id) ?? (entry === programme[0] || entry.event.id === requestedEvent);
-    const row = renderEvent(entry.event, entry.invitation, entry.error, entry.presentations, open, entry.final_event);
+    const row = renderEvent(entry.event, entry.invitation, entry.error, entry.presentations, open, entry.final_event, entry.room);
     if (entry === next) row.prepend(element('p', 'Up next!', 'next-seminar-note'));
   });
   renderPresentationNudge($('presentation-nudge'), entries, token);
@@ -647,15 +729,15 @@ async function start() {
         const response = await apiFetch('public-event', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({event_id:event.id})});
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error(data.error || 'Public talks could not be loaded.');
-        return {event:{...event, ...data.poll, slots:data.final_event ? [data.final_event] : data.poll.slots}, presentations:data.presentations, final_event:data.final_event};
+        return {event:{...event, ...data.poll, slots:data.final_event ? [data.final_event] : data.poll.slots}, presentations:data.presentations, final_event:data.final_event, room:data.room || ''};
       } catch (error) { return {event, error:error.message}; }
     }));
   }
   renderAgendas(); setupEditor();
   const failed = entries.some(entry => entry.error);
-  $('agenda-notice').hidden = Boolean(token) && !failed;
+  $('agenda-notice').hidden = !failed;
   $('agenda-notice').classList.toggle('error', failed);
-  $('agenda-notice').textContent = failed ? 'Some agendas could not be loaded. Please try again.' : 'Public entries show talk titles, abstracts, presenter names and uploaded explainers. Slides are shared with invited participants.';
+  $('agenda-notice').textContent = failed ? 'Some agendas could not be loaded. Please try again.' : '';
   if ($('presentation-editor').hidden) {
     const target = $('agenda-' + new URLSearchParams(location.search).get('event'));
     if (target) {
@@ -665,6 +747,6 @@ async function start() {
   }
 }
 
-start().catch(error => { $('agenda-notice').textContent = error.message; $('agenda-notice').classList.add('error'); });
+start().catch(error => { $('agenda-notice').hidden = false; $('agenda-notice').textContent = error.message; $('agenda-notice').classList.add('error'); });
 window.addEventListener('hashchange', () => location.reload());
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

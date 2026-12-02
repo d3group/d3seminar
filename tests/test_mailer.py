@@ -12,7 +12,6 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 import seminar
-import presentations
 import mailer
 from waitress.wasyncore import close_all
 from server import Store, create_server
@@ -51,141 +50,125 @@ class MailerTests(unittest.TestCase):
         self.server.trigger.pull_trigger(lambda: close_all(self.server._map))
         self.thread.join(timeout=3)
 
-    def preview(self, kind):
-        return mailer.api(self.settings, 'preview_mail', mail_event='next', kind=kind)
+    def preview(self):
+        return mailer.api(self.settings, 'preview_mail')
 
-    def complete(self, token='A'*43):
-        store = self.server.d3_app.store
-        invite = store.invitation(token)
-        store.respond(dict(token=token, revision=invite['revision'], response_version=invite['response_version'], **{'answer:'+s['id']:'available' for s in invite['poll']['slots']}))
+    def save_draft(self, **changes):
+        draft = mailer.api(self.settings, 'email_draft')
+        return mailer.api(
+            self.settings, 'save_email_draft',
+            subject=changes.get('subject', draft['subject']),
+            body=changes.get('body', draft['body']),
+            audience=changes.get('audience', draft['audience']),
+            include_calendar=changes.get('include_calendar', draft['include_calendar']),
+            version=draft['version'],
+        )
 
-    def test_next_seminar_invites_everyone_and_reminds_only_unfinished_invitees(self):
-        self.complete()
-        plan = self.preview('invite')
-        self.assertEqual(plan['event_id'], 'seminar-1')
-        self.assertEqual(len(plan['messages']), 3)
-        self.assertEqual(self.preview('remind')['messages'], [])
+    def complete_all_events(self, token='A'*43):
+        for store in self.server.d3_app.stores.values():
+            invite = store.invitation(token)
+            store.respond(dict(token=token, revision=invite['revision'], response_version=invite['response_version'],
+                               **{'answer:'+s['id']:'available' for s in invite['poll']['slots']}))
+
+    def test_programme_mail_deduplicates_recipients_and_supports_audience_filters(self):
+        self.complete_all_events()
+        plan = self.preview()
+        self.assertEqual([m['name'] for m in plan['messages']], ['Ada', 'Bea', 'Cora'])
         for row in plan['messages']:
-            claim = mailer.api(self.settings, 'claim_mail', event_id=plan['event_id'], kind='invite', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')
+            claim = mailer.api(self.settings, 'claim_mail', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')
             self.assertTrue(claim['claimed'])
-            mailer.api(self.settings, 'finish_mail', event_id=plan['event_id'], participant_id=row['id'], key=row['key'], message_id='<test@example.com>')
-        self.assertEqual(self.preview('invite')['messages'], [])
-        self.assertEqual([m['name'] for m in self.preview('remind')['messages']], ['Bea','Cora'])
-        store = self.server.d3_app.store
-        with store.session(write=True) as connection:
-            poll = store.dashboard(connection)['poll']
-            store.write_state(connection, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-08T12:00:00+00:00'))
-        confirmed = self.preview('invite')['messages']
-        self.assertEqual(len(confirmed), 3)
-        self.assertTrue(all(len(row['attachments']) == 1 for row in confirmed))
-        self.assertEqual(self.preview('remind')['messages'], [])
-        with patch.object(seminar, 'now', return_value='2026-10-10T12:00:00+00:00'):
-            self.assertEqual(self.preview('invite')['event_id'], 'seminar-2')
+            mailer.api(self.settings, 'finish_mail', participant_id=row['id'], key=row['key'], message_id='<test@example.com>')
+        # Exact same draft will not resend to already-delivered recipients.
+        self.assertEqual(self.preview()['messages'], [])
+        # Editing the message starts a fresh delivery round; unanswered audience skips Ada.
+        draft = mailer.api(self.settings, 'email_draft')
+        self.save_draft(body=draft['body'] + '\nFriendly reminder.', audience='unanswered')
+        self.assertEqual([m['name'] for m in self.preview()['messages']], ['Bea', 'Cora'])
+        self.save_draft(audience='students')
+        self.assertEqual([m['name'] for m in self.preview()['messages']], ['Ada', 'Bea'])
+        self.save_draft(audience='professors')
+        self.assertEqual([m['name'] for m in self.preview()['messages']], ['Cora'])
 
-    def test_initial_sender_label_keeps_the_university_address_and_personal_signature(self):
-        plan = self.preview('initial')
-        self.assertEqual(plan['sender_name'], 'Organizer D3 Seminar')
+    def test_sender_label_and_live_example_preserve_organizer_identity(self):
+        plan = self.preview()
+        self.assertEqual(plan['sender_name'], 'Organizer')
         mail = mailer.message(plan, plan['messages'][0])
-        self.assertEqual(str(mail['From']), 'Organizer D3 Seminar <organizer@example.com>')
+        self.assertEqual(str(mail['From']), 'Organizer <organizer@example.com>')
         self.assertIn('Best,\nOrganizer\n', plan['messages'][0]['body'])
-        self.assertEqual(self.preview('invite')['sender_name'], 'Organizer')
-        content = mailer.api(self.settings, 'email_draft', mail_event='seminar-1', kind='initial')
-        example = mailer.api(self.settings, 'email_example', mail_event='seminar-1', kind='initial',
-                             subject=content['subject'], body=content['body'])
-        self.assertEqual(example['sender_name'], plan['sender_name'])
-
-    def test_student_nudges_link_to_later_placeholders_and_skip_planned_students(self):
-        plan = self.preview('present')
-        self.assertEqual([m['name'] for m in plan['messages']], ['Ada','Bea'])
-        self.assertIn('present=seminar-1', plan['messages'][0]['body'])
-        self.assertIn('present=seminar-2&placeholder=1', plan['messages'][0]['body'])
-        self.assertIn('provisional title', plan['messages'][0]['body'])
-        self.assertNotIn('Cora', json.dumps(plan['messages']))
-        later = self.server.d3_app.stores['seminar-2']
-        presentations.save(later, 'A'*43, dict(title='Early research idea', status='placeholder'))
-        self.assertEqual([m['name'] for m in self.preview('present')['messages']], ['Bea'])
-        row = plan['messages'][0]
-        claim = mailer.api(self.settings, 'claim_mail', event_id='seminar-1', kind='present', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')
-        self.assertFalse(claim['claimed'])
-
-    def test_joint_proposal_counts_for_each_presenter_in_email_eligibility(self):
-        later = self.server.d3_app.stores['seminar-2']
-        self.assertEqual([m['name'] for m in self.preview('present')['messages']], ['Ada', 'Bea'])
-        saved = presentations.save(later, 'A'*43, dict(title='Joint provisional topic', co_presenter_ids=['b'*24]))
-        self.assertEqual(self.preview('present')['messages'], [])
-        presentations.save(later, 'A'*43, dict(title='Now a solo topic', co_presenter_ids=[]), saved['version'])
-        self.assertEqual([m['name'] for m in self.preview('present')['messages']], ['Bea'])
+        content = mailer.api(self.settings, 'email_draft')
+        example = mailer.api(self.settings, 'email_example', subject=content['subject'], body=content['body'], include_calendar=False)
+        self.assertEqual(example['sender_name'], 'Organizer')
+        self.assertEqual(example['attachments'], [])
+        with_provisional = mailer.api(self.settings, 'email_example', subject=content['subject'], body=content['body'], include_calendar=True)
+        self.assertTrue(with_provisional['provisional'])
+        self.assertEqual(len(with_provisional['attachments']), 1)
 
     def test_local_preview_does_not_send_and_smtp_failure_cannot_duplicate_mail(self):
         with patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
-            mailer.run(self.settings, self.root/'local-mail', 'invite')
+            mailer.run(self.settings, self.root/'local-mail', 'draft')
             smtp.assert_not_called()
         self.assertEqual(len(list((self.root/'local-mail/outbox').glob('*.eml'))), 3)
-        self.assertEqual(len(self.preview('invite')['messages']), 3)
+        self.assertEqual(len(self.preview()['messages']), 3)
         with patch.object(mailer.getpass, 'getpass', return_value='local-only-password'), \
              patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
             client = smtp.return_value.__enter__.return_value
             client.send_message.side_effect = TimeoutError('Ambiguous SMTP outcome')
             with self.assertRaises(TimeoutError):
-                mailer.run(self.settings, self.root/'local-mail', 'invite', send=True)
+                mailer.run(self.settings, self.root/'local-mail', 'draft', send=True)
             client.login.assert_called_once_with('uni-user', 'local-only-password')
             self.assertEqual(client.send_message.call_args.kwargs['to_addrs'], ['ada@example.com'])
-        self.assertEqual([m['name'] for m in self.preview('invite')['messages']], ['Bea','Cora'])
-        self.assertNotIn('local-only-password', (self.root/'invitations.json').read_text())
+        self.assertEqual([m['name'] for m in self.preview()['messages']], ['Bea', 'Cora'])
+        self.assertNotIn('local-only-password', (self.root/'mail_deliveries.json').read_text())
         with self.assertRaises(ValueError):
-            mailer.api(self.settings, 'send_mail', kind='invite', password='must-not-send')
+            mailer.api(self.settings, 'send_mail', password='must-not-send')
 
     def test_unauthorized_mail_access_and_changed_previews_are_rejected(self):
         with self.assertRaises(ValueError):
-            mailer.api(dict(self.settings, admin_secret='wrong'), 'preview_mail', kind='invite')
-        plan = self.preview('invite')
+            mailer.api(dict(self.settings, admin_secret='wrong'), 'preview_mail')
+        plan = self.preview()
         row = plan['messages'][0]
-        self.server.d3_app.config['semester'] = 'Changed semester'
+        self.save_draft(subject='Changed subject')
         with self.assertRaisesRegex(ValueError, 'changed'):
-            mailer.api(self.settings, 'claim_mail', event_id='seminar-1', kind='invite', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')
+            mailer.api(self.settings, 'claim_mail', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')
         self.server.d3_app.config['test_mode'] = True
         with self.assertRaisesRegex(ValueError, 'Test mode'):
-            self.preview('invite')
+            self.preview()
 
-    def test_successful_local_sending_rechecks_reminders_after_password_entry(self):
-        with patch.object(mailer.getpass, 'getpass', return_value='local-only'), patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
-            mailer.run(self.settings, self.root/'mail', 'invite', send=True)
-            client = smtp.return_value.__enter__.return_value
-            self.assertEqual(client.send_message.call_count, 3)
-            self.assertTrue(all(len(call.kwargs['to_addrs']) == 1 for call in client.send_message.call_args_list))
-            mailer.run(self.settings, self.root/'mail', 'invite', send=True)
-            self.assertEqual(client.send_message.call_count, 3)
+    def test_successful_local_sending_rechecks_unanswered_after_password_entry(self):
+        self.save_draft(audience='unanswered')
         def password():
-            self.complete()
+            self.complete_all_events()
             return 'local-only'
         with patch.object(mailer.getpass, 'getpass', side_effect=lambda _:password()), patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
-            mailer.run(self.settings, self.root/'mail', 'remind', send=True)
+            mailer.run(self.settings, self.root/'mail', 'draft', send=True)
             sent = smtp.return_value.__enter__.return_value.send_message.call_args_list
             self.assertEqual([call.kwargs['to_addrs'] for call in sent], [['bea@example.com'], ['cora@example.com']])
-        self.assertEqual(self.preview('remind')['messages'], [])
+        self.assertEqual(self.preview()['messages'], [])
 
-    def test_confirmation_preview_has_a_stable_calendar_timestamp(self):
+    def test_calendar_attachment_has_stable_timestamp_and_skips_past_events(self):
+        self.save_draft(include_calendar=True)
         poll = self.server.d3_app.store.dashboard()['poll']
         with self.server.d3_app.store.session(write=True) as connection:
             self.server.d3_app.store.write_state(connection, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-01T12:34:56+00:00'))
-        plan = self.preview('confirm')
+        plan = self.preview()
         self.assertIn('DTSTAMP:20261001T123456Z', plan['messages'][0]['attachments'][0]['content'])
-        row = plan['messages'][0]
-        self.assertTrue(mailer.api(self.settings, 'claim_mail', event_id='seminar-1', kind='confirm', participant_id=row['id'], preview=row['preview'], message_id='<test@example.com>')['claimed'])
+        # Once the confirmed seminar has already ended, it is not re-attached as an upcoming calendar request.
+        with patch.object(seminar, 'now', return_value='2026-10-10T12:00:00+00:00'):
+            self.assertEqual(self.preview()['messages'][0]['attachments'], [])
 
     def test_draft_recipient_exclusions_survive_edits_and_apply_to_preview(self):
         from models import MailDraft
-        draft = mailer.api(self.settings, 'email_draft', mail_event='seminar-1', kind='invite')
+        draft = mailer.api(self.settings, 'email_draft')
         with self.server.d3_app.store.session(write=True) as session:
-            session.merge(MailDraft(id='seminar-1:invite', data={
+            session.merge(MailDraft(id='programme', data={
                 'subject':draft['subject'], 'body':draft['body'], 'audience':'all',
-                'excluded_participant_ids':['b'*24]}))
-        draft = mailer.api(self.settings, 'email_draft', mail_event='seminar-1', kind='invite')
-        self.assertEqual([row['name'] for row in self.preview('invite')['messages']], ['Ada', 'Cora'])
-        mailer.api(self.settings, 'save_email_draft', mail_event='seminar-1', kind='invite',
+                'include_calendar':False, 'excluded_participant_ids':['b'*24]}))
+        draft = mailer.api(self.settings, 'email_draft')
+        self.assertEqual([row['name'] for row in self.preview()['messages']], ['Ada', 'Cora'])
+        mailer.api(self.settings, 'save_email_draft',
                    subject=draft['subject'], body=draft['body'] + '\nUpdated wording.',
-                   audience='all', version=draft['version'])
-        self.assertEqual([row['name'] for row in self.preview('invite')['messages']], ['Ada', 'Cora'])
+                   audience='all', include_calendar=False, version=draft['version'])
+        self.assertEqual([row['name'] for row in self.preview()['messages']], ['Ada', 'Cora'])
         self.assertEqual(len(self.server.d3_app.store.responses()), 3)
 
     def test_both_clients_report_invalid_and_unsuccessful_api_responses(self):
@@ -203,10 +186,11 @@ class MailerTests(unittest.TestCase):
                         client()
 
     def test_local_message_preserves_unicode_bodies_and_calendar_bytes(self):
+        self.save_draft(include_calendar=True)
         poll = self.server.d3_app.store.dashboard()['poll']
         with self.server.d3_app.store.session(write=True) as session:
             self.server.d3_app.store.write_state(session, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-01T12:34:56+00:00'))
-        plan = self.preview('confirm')
+        plan = self.preview()
         row = plan['messages'][0]
         mail = mailer.message(plan, row)
         self.assertEqual(mail['To'], row['to'])
@@ -221,35 +205,14 @@ class MailerTests(unittest.TestCase):
         self.assertEqual(part.get_content_type(), 'text/calendar')
         self.assertIsNotNone(mail['Message-ID'])
 
-    def test_confirmation_only_includes_selected_event_when_other_dates_are_confirmed(self):
-        for event_id in ('seminar-1', 'seminar-2'):
-            store = self.server.d3_app.stores[event_id]
-            with store.session(write=True) as session:
-                poll = store.dashboard(session)['poll']
-                store.write_state(session, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-01T12:34:56+00:00'))
-        for event_id in ('seminar-1', 'seminar-2'):
-            plan = mailer.api(self.settings, 'preview_mail', mail_event=event_id, kind='confirm')
-            event = self.server.d3_app.stores[event_id].dashboard()['state']['final_event']
-            expected_uid = 'UID:' + event['campaign_id'] + '@d3seminar'
-            for row in plan['messages']:
-                self.assertEqual(len(row['attachments']), 1)
-                self.assertIn(expected_uid, row['attachments'][0]['content'])
-                mails = mailer.messages(plan, row)
-                self.assertEqual(len(mails), 2)
-                self.assertEqual(mails[1].get_body(preferencelist=('plain',)).get_content().rstrip(), row['body'].rstrip())
-                self.assertEqual(mails[1].get_body(preferencelist=('html',)).get_content().rstrip(), row['html'].rstrip())
-            draft = mailer.api(self.settings, 'email_draft', mail_event=event_id, kind='confirm')
-            example = mailer.api(self.settings, 'email_example', mail_event=event_id, kind='confirm',
-                                 subject=draft['subject'], body=draft['body'])
-            self.assertEqual(len(example['attachments']), 1)
-
     def test_calendar_requests_send_separately_and_partial_failure_is_not_retried(self):
+        self.save_draft(include_calendar=True)
         for event_id in ('seminar-1', 'seminar-2'):
             store = self.server.d3_app.stores[event_id]
             with store.session(write=True) as session:
                 poll = store.dashboard(session)['poll']
                 store.write_state(session, dict(final_event=seminar.event_data(poll, poll['slots'][0]), finalized_at='2026-10-01T12:34:56+00:00'))
-        plan = self.preview('invite')
+        plan = self.preview()
         row = plan['messages'][0]
         with self.assertRaisesRegex(ValueError, 'own email'):
             mailer.message(plan, row)
@@ -273,21 +236,20 @@ class MailerTests(unittest.TestCase):
                 self.assertIn(label + ': ' + url, plain)
                 self.assertIn(f'<a href="{url}">{label}</a>', html)
                 self.assertIn(label + ': ' + url, unfolded)
-            self.assertNotIn('This invitation is for your calendar', plain)
 
         with patch.object(mailer.getpass, 'getpass', return_value='local-only'), patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
             client = smtp.return_value.__enter__.return_value
             client.send_message.side_effect = [None, None, TimeoutError('Uncertain calendar delivery')]
             with self.assertRaises(TimeoutError):
-                mailer.run(self.settings, self.root/'mail', 'invite', send=True)
+                mailer.run(self.settings, self.root/'mail', 'draft', send=True)
         receipts = list((self.root/'mail/outbox').glob('*-delivery.json'))
         self.assertEqual(len(receipts), 1)
         self.assertEqual([part['status'] for part in json.loads(receipts[0].read_text())], ['accepted', 'accepted', 'attempted'])
-        self.assertNotIn(row['id'], [person['id'] for person in self.preview('invite')['messages']])
+        self.assertNotIn(row['id'], [person['id'] for person in self.preview()['messages']])
         with patch.object(mailer.getpass, 'getpass', return_value='local-only'), patch.object(mailer.smtplib, 'SMTP_SSL') as smtp, contextlib.redirect_stdout(io.StringIO()):
-            mailer.run(self.settings, self.root/'mail', 'invite', send=True)
+            mailer.run(self.settings, self.root/'mail', 'draft', send=True)
             self.assertTrue(all(call.kwargs['to_addrs'] != [row['to']] for call in smtp.return_value.__enter__.return_value.send_message.call_args_list))
-        self.assertEqual(self.preview('invite')['messages'], [])
+        self.assertEqual(self.preview()['messages'], [])
 
     def test_clients_reject_redirects_without_contacting_the_destination(self):
         visited = []
@@ -302,7 +264,7 @@ class MailerTests(unittest.TestCase):
              patch.dict(os.environ, {'D3_API_URL':self.settings['api_url'], 'D3_MAIL_API_URL':self.settings['api_url']}):
             for code in (301, 302, 303, 307, 308):
                 for name, request in [('organizer', lambda:seminar.backend({}, 'responses')),
-                                      ('mailer', lambda:mailer.api(self.settings, 'preview_mail', kind='invite'))]:
+                                      ('mailer', lambda:mailer.api(self.settings, 'preview_mail'))]:
                     with self.subTest(client=name, status=code):
                         with self.assertRaises((ValueError, HTTPError)) as caught:
                             request()
@@ -345,7 +307,7 @@ class MailerTests(unittest.TestCase):
             settings = dict(self.settings, api_url=self.settings['api_url'] if override else invalid)
             with self.subTest(override=override), patch.dict(os.environ, {'D3_MAIL_API_URL':invalid if override else ''}):
                 with self.assertRaises(ValueError):
-                    mailer.api(settings, 'preview_mail', kind='invite')
+                    mailer.api(settings, 'preview_mail')
         self.assertEqual(visited, [])
 
 

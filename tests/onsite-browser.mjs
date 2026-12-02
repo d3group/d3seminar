@@ -26,7 +26,7 @@ try {
   assert.equal(await card.locator('.onsite-options').count(), 0);
   assert.equal(await card.locator('.calendar-option-half').count(), 6);
   assert.ok((await card.boundingBox()).height < 800);
-  assert.match(await card.locator('.event-metadata').textContent(), /2½ days/);
+  assert.equal(await card.locator('.event-metadata').isVisible(), false);
   await page.goto(details.home);
   await card.locator('.event-disclosure-summary').click();
   const option = () => card.locator('td[data-date="2027-04-12"] button.calendar-date');

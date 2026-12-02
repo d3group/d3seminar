@@ -98,7 +98,7 @@ try:
     admin('save_schedule', proposal=proposal, preview=preview['preview'], confirm_reset=False)
     assert request('/config.json')['events'][0]['deadline'].startswith('2026-10-24')
     cli('status')
-    assert admin('preview_mail', kind='invite')['messages']
+    assert admin('preview_mail')['messages']
     print('Responses, talk uploads, private downloads, email previews and live settings work through the frontend.', flush=True)
 
     compose('up', '-d', '--wait', '--wait-timeout', '90', '--no-build', 'backups')

@@ -200,11 +200,14 @@ try {
   admin.on('pageerror', error => errors.push(error.message));
   await admin.goto(details.admin);
   await admin.getByText('0 of 1 people have answered every option', {exact:true}).waitFor();
+  await admin.getByRole('button', {name:'Email', exact:true}).click();
+  await admin.locator('#mail-draft-form').waitFor();
   await admin.getByRole('button', {name:'Preview recipients and emails',exact:true}).click();
-  await admin.locator('#mail-count').filter({hasText:'1 email from organizer@example.com'}).waitFor();
-  assert.match(await admin.locator('.mail-message pre').textContent(), /Hello Browser Test/);
+  await admin.locator('#mail-count').filter({hasText:'Everyone: 1 recipients · 1 emails · from organizer@example.com'}).waitFor();
+  assert.match(await admin.locator('.mail-message pre').textContent(), /Hello Browser,/);
   assert.equal(await admin.locator('#smtp-password, #send-mail, #mail-send-form').count(), 0);
   assert.match(await admin.locator('#mail-notice').textContent(), /local email service/);
+  await admin.getByRole('button', {name:'Events', exact:true}).click();
   await admin.getByText('Edit the event programme', {exact:true}).click();
   await admin.locator('#edit-topic').fill('Research in progress');
   await admin.locator('#edit-presenters').fill('Ada and Bea');
@@ -281,8 +284,8 @@ try {
   const agenda = page.locator('.agenda-event[data-event="seminar-1"]');
   await agenda.getByRole('heading', {name:'Research in progress', exact:true}).waitFor();
   assert.match(await agenda.textContent(), /Ada and Bea.*Room 2.*Research update\nDiscussion/s);
-  assert.match(await agenda.locator('.agenda-timing').textContent(), /9 Oct 2026.*14:00–16:00/);
-  assert.equal(await agenda.locator('.agenda-date-status').textContent(), 'Confirmed');
+  assert.match(await agenda.locator('.agenda-timing').textContent(), /9 October 2026.*14:00–16:00/);
+  assert.match(await agenda.locator('.agenda-venue').textContent(), /Room 2, University of Würzburg/);
   assert.equal(await page.locator('.agenda-open-slot').count(), 5);
   assert.equal(await page.locator('.talk-row').count(), 0);
   assert.equal(await page.locator('#agenda-notice').isVisible(), false);
@@ -302,7 +305,7 @@ try {
   await publicAgenda.locator('.agenda-event').nth(3).waitFor();
   assert.equal(await publicAgenda.getByText('No public talks yet.', {exact:true}).count(), 4);
   assert.equal(await publicAgenda.getByText('Research in progress', {exact:true}).count(), 0);
-  assert.match(await publicAgenda.locator('[data-event="seminar-1"] .agenda-timing').textContent(), /9 Oct 2026.*14:00–16:00/);
+  assert.match(await publicAgenda.locator('[data-event="seminar-1"] .agenda-timing').textContent(), /9 October 2026.*14:00–16:00/);
   await publicAgenda.getByRole('link', {name:'Event details for Seminar 1', exact:true}).click();
   await publicAgenda.waitForURL(details.base + '?event=seminar-1');
   const confirmedPublic = publicAgenda.locator('[data-event="seminar-1"] button.calendar-date:enabled');

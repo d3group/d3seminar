@@ -49,9 +49,6 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(after['state']['availability_closed'])
         self.assertTrue(self.store.public_event(POLL)['availability_closed'])
         self.assertFalse(after['state'].get('final_event'))
-        for kind in ('initial', 'invite', 'remind'):
-            self.assertFalse(seminar.eligible(dict(INVITE, role='student'), before, kind, after['state']))
-        self.assertTrue(seminar.eligible(dict(INVITE, role='student'), before, 'present', after['state']))
         self.store.sync([INVITE])
         self.assertTrue(self.store.invitation(TOKEN)['state']['availability_closed'])
         with self.assertRaisesRegex(ValueError, 'closed'):
@@ -205,6 +202,13 @@ class StoreTests(unittest.TestCase):
         public = self.store.public_event(POLL)
         self.assertEqual(public['final_event'], {key:seminar.event_data(poll, poll['slots'][0])[key] for key in ('slot_id', 'start', 'end')})
         self.assertNotIn('Private', json.dumps(public))
+        with self.store.session(write=True) as connection:
+            self.store.write_state(connection, dict(final_event=seminar.event_data(poll, poll['slots'][0]),
+                                                    programme=dict(topic='Private topic', presenters='Private list', room='Room 215, Sanderring 2', agenda='Private agenda')))
+        public = self.store.public_event(POLL)
+        self.assertEqual(public['room'], 'Room 215, Sanderring 2')
+        self.assertEqual(public['final_event']['location'], 'Room 215, Sanderring 2')
+        self.assertNotIn('Private', json.dumps(public))
 
     def test_public_event_before_invitations_has_empty_totals(self):
         store = Store(Path(self.temp.name) / 'empty.sqlite3')
@@ -280,6 +284,7 @@ class StoreTests(unittest.TestCase):
             self.store.write_state(connection, dict(proposed_slot_id=other_slot, proposal_id='old', programme=dict(topic='Keep this')))
             connection.connection().exec_driver_sql('ALTER TABLE users DROP COLUMN is_organizer')
             connection.connection().exec_driver_sql('ALTER TABLE users DROP COLUMN is_archived')
+            connection.connection().exec_driver_sql('ALTER TABLE users DROP COLUMN department')
             connection.connection().exec_driver_sql('DROP TABLE mail_batches')
             connection.connection().exec_driver_sql('DROP TABLE mail_drafts')
             connection.connection().exec_driver_sql('DROP TABLE material_links')
@@ -297,7 +302,7 @@ class StoreTests(unittest.TestCase):
         Store(self.store.database)
         with self.store.session(write=True) as connection:
             self.assertEqual(connection.connection().exec_driver_sql('SELECT COUNT(*) FROM history').fetchone()[0], before)
-            self.assertEqual(connection.connection().exec_driver_sql('SELECT version_num FROM alembic_version').scalar(), '0006_material_links')
+            self.assertEqual(connection.connection().exec_driver_sql('SELECT version_num FROM alembic_version').scalar(), '0007_user_department')
         with self.assertRaises(ValueError):
             self.store.respond(dict(RESPONSE, **{'answer:' + other_slot:'if_needed'}))
 

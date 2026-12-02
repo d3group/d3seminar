@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {answeredCount, responseComplete, nextEvent, nextSeminar, voteCounts, participantRings, orderedRingResponses, ringArc, calendarDay, durationLabel, deadlineLabel, slotLabel, onsiteDays, agendaSchedule, presentationProgress} from '../site/shared.js';
+import {answeredCount, responseComplete, nextEvent, nextSeminar, eventOver, voteCounts, participantRings, orderedRingResponses, ringArc, calendarDay, durationLabel, deadlineLabel, slotLabel, onsiteDays, agendaSchedule, presentationProgress} from '../site/shared.js';
 
 const poll = {required_participants:20, slots:[{id:'a'}, {id:'b'}]};
 const invitation = (answers = {}, state = {}) => ({poll, answers, state});
@@ -95,6 +95,15 @@ test('the next seminar follows meeting dates, including finalized dates, rather 
   assert.equal(next('2026-11-02T16:00:00+01:00'), second);
   assert.equal(next('2026-12-02'), undefined);
   assert.equal(nextSeminar([], Date.parse('2026-10-04')), undefined);
+});
+
+test('eventOver identifies completed confirmed sessions and fully elapsed candidate windows', () => {
+  const slot = day => ({start:`${day}T14:00:00+01:00`, end:`${day}T16:00:00+01:00`});
+  const event = {slots:[slot('2026-12-01'), slot('2026-12-04')]};
+  assert.equal(eventOver(event, null, Date.parse('2026-12-02T12:00:00+01:00')), false);
+  assert.equal(eventOver(event, slot('2026-12-01'), Date.parse('2026-12-01T15:59:59+01:00')), false);
+  assert.equal(eventOver(event, slot('2026-12-01'), Date.parse('2026-12-01T16:00:00+01:00')), true);
+  assert.equal(eventOver(event, null, Date.parse('2026-12-04T16:00:00+01:00')), true);
 });
 
 test('agenda clock slots follow local event hours, known durations and the current order', () => {

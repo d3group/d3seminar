@@ -3,6 +3,8 @@
   --ink: #20252b;
   --muted: #606973;
   --link: #004577;
+  --academic-blue: #233a84;
+  --academic-serif: "Latin Modern Roman", "CMU Serif", "STIX Two Text", "STIXGeneral", "Liberation Serif", "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif;
   --line: #dce1e6;
   --soft: #f6f8fa;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
@@ -114,24 +116,37 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .agenda-event:has(.next-seminar-note) { margin-top: 20px; }
 .agenda-event:has(.next-seminar-note) h2 { scroll-margin-top: 80px; }
 .agenda-event-header { display: flex; align-items: center; justify-content: flex-end; gap: 20px; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
-.agenda-event-heading { min-width: 0; }
-.agenda-event h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 27px; margin-bottom: 3px; }
-.agenda-timing { color: var(--muted); font-size: 13px; margin-bottom: 0; }
-.agenda-date-status { color: var(--link); font-size: 12px; }
+.agenda-event .event-content > :first-child:not(.agenda-event-header) { border-top: 1px solid var(--line); padding-top: 16px; }
+.agenda-event-heading { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; }
+.agenda-event h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 27px; margin: 0; }
+.agenda-event-meta { margin-left: auto; text-align: right; color: var(--muted); font-size: 13px; line-height: 1.45; min-width: 0; }
+.agenda-timing { color: var(--ink); font-size: 13px; font-weight: 500; margin: 0; }
+.agenda-venue { color: var(--muted); font-size: 12.5px; margin: 3px 0 0; overflow-wrap: anywhere; justify-content: flex-end; }
+.venue-with-icon { display: inline-flex; align-items: center; gap: 5px; }
+.location-icon { width: 13px; height: 13px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .82; }
 .agenda-event-actions { display: flex; align-items: center; gap: 20px; flex-shrink: 0; }
 .agenda-details { margin-bottom: 16px; }
 .agenda-details h3 { font-family: Georgia, "Times New Roman", serif; font-size: 24px; font-weight: 400; margin-bottom: 16px; }
 .agenda-details p { white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; margin-bottom: 12px; }
 .agenda-empty { color: var(--muted); font-size: 13px; margin-bottom: 0; }
-.public-presenters h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 10px; }
-.public-presenters ul { list-style: none; padding: 0; margin: 0; font-size: 14px; }
-.public-presenters li + li { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
-.public-talk-title { display: block; font-size: 16px; margin-bottom: 4px; overflow-wrap: anywhere; }
-.public-talk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.public-talk-presenter { color: var(--muted); }
-.public-talk-abstract { width: 100%; max-width: none; margin: 12px 0 0; }
-.public-talk-abstract-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
-.public-talk-abstract p { margin: 0 0 8px; max-width: none; white-space: normal; overflow-wrap: anywhere; line-height: 1.62; color: var(--ink); }
+.public-presenters h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 14px; }
+.public-presenters ul { list-style: none; padding: 0; margin: 0; font-size: 15px; }
+.public-presenters li + li { margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--line); }
+.public-talk-title { display: block; font-family: var(--academic-serif); font-style: normal; font-weight: 700; font-size: 19px; line-height: 1.35; color: #161d26; margin: 0 0 6px; overflow-wrap: anywhere; }
+.public-talk-title .talk-title-link { color: inherit; text-decoration: underline; text-decoration-color: #93acc6; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.public-talk-title .talk-title-link:hover { color: var(--academic-blue); text-decoration-color: currentColor; }
+.paper-author { font-family: var(--academic-serif); font-size: 16px; line-height: 1.38; color: #1b232c; margin: 0 0 12px; }
+.paper-author strong { display: block; font-style: italic; font-weight: 400; color: #111820; }
+.paper-affiliation { display: block; font-style: italic; font-weight: 400; font-size: 13.5px; line-height: 1.4; color: #4b5866; margin-top: 2px; }
+.paper-talk > .talk-flags { margin: -4px 0 12px; }
+.public-talk-abstract { width: 100%; max-width: none; margin: 0; padding-top: 10px; border-top: 1px solid #e6ecf2; }
+.paper-abstract-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--academic-serif); font-size: 13px; color: #546270; }
+.paper-abstract-heading .public-talk-abstract-label, .paper-abstract-heading .paper-abstract-label { margin: 0; }
+.paper-abstract-heading .paper-abstract-label + .paper-datetime::before { content: '·'; margin-right: 10px; color: #8c96a0; }
+.paper-datetime { font-family: var(--academic-serif); font-size: 13px; font-style: normal; color: #546270; }
+.paper-venue { margin-left: auto; text-align: right; font-family: var(--academic-serif); font-size: 13px; line-height: 1.4; color: #546270; }
+.public-talk-abstract-label, .paper-abstract-label { display: block; font-family: var(--academic-serif); font-size: 13px; font-style: italic; font-weight: 400; letter-spacing: .01em; text-transform: none; color: #546270; margin: 0 0 4px; }
+.public-talk-abstract p { font-family: var(--academic-serif); font-size: 14px; line-height: 1.68; color: #232d37; text-align: justify; hyphens: auto; -webkit-hyphens: auto; margin: 0 0 10px; max-width: none; white-space: normal; overflow-wrap: anywhere; }
 .public-talk-abstract p:last-child { margin-bottom: 0; }
 .presentation-nudge { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 0; margin-bottom: 24px; border-block: 1px solid var(--line); }
 .presentation-nudge h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 23px; margin-bottom: 6px; }
@@ -185,7 +200,6 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 #presentation-status p:last-child { margin-bottom: 0; }
 #presentation-status .text-button { color: inherit; padding: 8px 0 0; }
 .talk-table { width: 100%; table-layout: fixed; margin: 0; }
-.agenda-order-note { text-align: left; color: var(--muted); font-size: 12px; padding: 0 0 10px; }
 .talk-table th, .talk-table td { text-align: left; padding: 12px 14px; font-size: 13px; vertical-align: top; overflow-wrap: anywhere; }
 .talk-table thead th { font-size: 12px; color: var(--muted); font-weight: 500; border-bottom: 1px solid #9aa7b4; }
 .talk-table th:first-child { width: 19%; padding-left: 0; }
@@ -194,8 +208,8 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .talk-table th:nth-child(4) { width: 15%; }
 .talk-table tbody th { font-weight: 500; }
 .talk-table tbody td, .talk-table tbody th { border-bottom: 1px solid var(--line); }
-.talk-table tbody tr.has-abstract td, .talk-table tbody tr.has-abstract th { border-bottom: 0; padding-bottom: 6px; }
-.talk-table tbody td.talk-abstract-cell { padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
+.talk-table tbody tr.has-abstract td.talk-description, .talk-table tbody tr.has-abstract td.talk-material { border-bottom: 0; padding-bottom: 6px; }
+.talk-table tbody td.talk-abstract-cell { padding: 0 14px 16px; border-bottom: 1px solid var(--line); }
 .talk-presenter-email { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .talk-presenter + .talk-presenter { margin-top: 14px; }
 .co-presenters { margin: 18px 0; }
@@ -204,7 +218,9 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .talk-order-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .talk-order-controls button { min-width: 32px; min-height: 32px; padding: 2px 8px; }
 .talk-order-controls select { width: 100%; min-width: 0; margin: 0; padding: 6px; font-size: 12px; }
-.talk-description > strong { display: block; font-size: 14px; margin-bottom: 6px; }
+.talk-description > strong { display: block; font-family: var(--academic-serif); font-style: italic; font-weight: 400; font-size: 16px; line-height: 1.38; margin-bottom: 6px; color: #1a232d; }
+.talk-description > strong .talk-title-link { color: var(--link); text-decoration-color: #93acc6; text-decoration-thickness: 1px; }
+.talk-description > strong .talk-title-link:hover { color: var(--academic-blue); text-decoration-color: currentColor; }
 .talk-description > a { display: inline-block; margin-top: 6px; }
 .talk-timeslot { font-variant-numeric: tabular-nums; }
 .talk-timeslot > strong { display: block; font-size: 14px; margin-bottom: 4px; }
@@ -223,9 +239,10 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 .duration-label-presentation { color: #193f68; }
 .duration-label-questions { color: #805a19; }
 .talk-duration-pending { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
-.talk-abstract { width: 100%; max-width: none; }
-.talk-abstract-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
-.talk-abstract p { white-space: normal; max-width: none; margin: 0 0 8px; font-size: 13.5px; line-height: 1.6; color: var(--ink); }
+.talk-abstract { width: 100%; max-width: none; margin-top: 2px; }
+.paper-abstract-block { padding: 2px 0 0; }
+.talk-abstract-label { display: block; font-family: var(--academic-serif); font-size: 13px; font-style: italic; font-weight: 400; letter-spacing: .01em; text-transform: none; color: #546270; margin-bottom: 4px; }
+.talk-abstract p { font-family: var(--academic-serif); white-space: normal; max-width: none; margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: #1b232c; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
 .talk-abstract p:last-child { margin-bottom: 0; }
 .talk-material > a { display: block; margin-bottom: 8px; }
 .material-download button { padding: 0; text-align: left; font-size: 13px; min-height: 32px; }
@@ -419,6 +436,7 @@ button.calendar-date[aria-expanded="true"] .calendar-day-number { text-decoratio
 .agenda-preview-count { color: var(--muted); font-size: 11px; }
 .agenda-preview-heading a { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-height: 30px; padding: 4px 10px; border: 1px solid #c4cfd8; border-radius: 2px; background: #f5f7f9; color: #365670; font-weight: 500; line-height: 1.4; text-decoration: none; }
 .agenda-preview-heading a:hover { background: #eaf0f4; border-color: #8b9eae; }
+.agenda-preview-venue { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .agenda-preview-talk { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .agenda-preview-talk strong { color: var(--ink); font-weight: 500; }
 .agenda-preview-empty { margin: 8px 0 0; color: var(--muted); }
@@ -517,7 +535,7 @@ textarea { display: block; width: 100%; min-height: 90px; resize: vertical; bord
 .admin-editor, .mail-controls { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
 .admin-editor > summary { cursor: pointer; font-weight: 600; font-size: 16px; margin-bottom: 16px; }
 .admin-editor label, #mail-send-form > label { display: block; font-size: 13px; margin-bottom: 6px; }
-.admin-editor input:not([type="checkbox"]), #mail-kind, #mail-event, #draft-subject, .user-form > input, .user-form > select { display: block; max-width: 100%; min-width: 0; padding: 9px 10px; color: var(--ink); background: white; border: 1px solid #b9c8d4; border-radius: 3px; font: inherit; font-size: 13px; margin-bottom: 16px; }
+.admin-editor input:not([type="checkbox"]), #mail-audience, #draft-subject, .user-form > input, .user-form > select { display: block; max-width: 100%; min-width: 0; padding: 9px 10px; color: var(--ink); background: white; border: 1px solid #b9c8d4; border-radius: 3px; font: inherit; font-size: 13px; margin-bottom: 16px; }
 .programme-form input { width: 100%; }
 .programme-form { max-width: 620px; }
 .schedule-option { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; }
@@ -583,6 +601,10 @@ td.unavailable { color: #8e4033; }
   .guide-shared-response { grid-template-columns: 65px minmax(0, 1fr); gap: 12px; }
   .guide-shared-response > div { grid-column: 1 / -1; }
   .agenda-event { padding: 20px 16px; }
+  .agenda-event-heading { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .agenda-event-meta { margin-left: 0; text-align: left; font-size: 13px; }
+  .agenda-timing { font-size: 13px; }
+  .agenda-venue { font-size: 12px; justify-content: flex-start; }
   .agenda-event-header { flex-direction: column; align-items: flex-start; gap: 12px; }
   .agenda-event-actions { flex-direction: row-reverse; justify-content: flex-end; gap: 18px; }
   .presentation-nudge { align-items: flex-start; flex-direction: column; gap: 12px; }
@@ -593,7 +615,6 @@ td.unavailable { color: #8e4033; }
   .presentation-materials { grid-template-columns: 1fr; gap: 12px; }
   .talk-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .talk-table, .talk-table tbody { display: block; }
-  .talk-table caption { display: block; }
   .talk-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 16px 0; border-top: 1px solid var(--line); }
   .talk-table tbody tr.has-abstract { padding-bottom: 10px; }
   .talk-table tbody tr.talk-abstract-row { grid-template-columns: 1fr; padding: 0 0 16px; border-top: 0; }
@@ -604,6 +625,12 @@ td.unavailable { color: #8e4033; }
   .talk-table .agenda-open-slot > th { display: none; }
   .talk-table tbody th::before, .talk-material::before, .talk-timeslot::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-bottom: 3px; }
   .talk-table tbody td.talk-material:empty { display: none; }
+  .public-talk-title { font-size: 17.5px; }
+  .paper-author { font-size: 15px; }
+  .paper-affiliation { font-size: 12.5px; }
+  .paper-venue { margin-left: 0; text-align: left; font-size: 12.5px; flex-basis: 100%; }
+  .public-talk-abstract p, .talk-abstract p { text-align: left; hyphens: none; -webkit-hyphens: none; font-size: 13px; }
+  .public-talk-abstract p { font-size: 14px; }
   .university-logo { width: min(120px, 34vw); }
   .d3-logo { width: min(165px, 45vw); }
   h1 { font-size: 28px; }
@@ -657,18 +684,18 @@ td.unavailable { color: #8e4033; }
 .user-form .danger { color:#842d38; }
 .email-batches { margin-top:2.5rem; }
 .email-batches code { overflow-wrap:anywhere; }
-.mail-outlines { margin:1rem 0 1.5rem; padding:1rem 0; border-block:1px solid var(--line); }
-.mail-outlines summary, .draft-placeholders summary { cursor:pointer; font-weight:600; }
-.mail-outlines ol { padding-left:1.3rem; margin-bottom:0; }
-.mail-outlines li { margin:.65rem 0; font-size:14px; line-height:1.6; }
+.draft-placeholders summary { cursor:pointer; font-weight:600; }
 .mail-draft { border:1px solid var(--line); padding:1.25rem; margin:1.25rem 0; }
 .mail-draft .dashboard-summary { margin-bottom:.5rem; }
-#mail-draft-form > label { display:block; margin:1rem 0 .4rem; font-weight:600; }
+#mail-draft-form > label:not(.consent) { display:block; margin:1rem 0 .4rem; font-weight:600; }
 #draft-subject, #draft-body { width:100%; }
 #draft-body { line-height:1.65; resize:vertical; }
 .draft-placeholders { margin:1rem 0; font-size:13px; }
-#draft-fields { display:flex; flex-wrap:wrap; gap:.4rem; margin:.75rem 0; }
-#draft-fields button { background:#fff; color:var(--link); border:1px solid var(--line); padding:.4rem .65rem; font-size:12px; }
+.draft-presets { margin:.85rem 0 .5rem; font-size:13px; }
+.draft-presets-label { display:block; font-weight:600; margin-bottom:.45rem; }
+#draft-fields, #draft-presets { display:flex; flex-wrap:wrap; gap:.4rem; margin:.75rem 0; }
+#draft-presets { margin:0; }
+#draft-fields button, #draft-presets button { background:#fff; color:var(--link); border:1px solid var(--line); padding:.4rem .65rem; font-size:12px; }
 #draft-notice { margin:0; padding:.5rem 0; }
 .mail-draft-layout { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:1.5rem; align-items:start; }
 .draft-example { min-width:0; margin-top:1rem; border:1px solid var(--line); background:white; }

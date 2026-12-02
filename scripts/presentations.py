@@ -16,6 +16,74 @@ from models import Invitation, Presentation, PresentationFile
 
 MAX_FILE_SIZE = 20 * 1024 * 1024
 PRESENTER_ROLES = {'student', 'professor', 'member'}
+DOCTOR_NAMES = {'nikolai stein', 'niko stein', 'christian klöcker', 'christian kloecker'}
+DEFAULT_DEPARTMENTS = {
+    'christoph flath': 'Chair of Information Systems and Business Analytics',
+    'nikolai stein': 'Chair of Information Systems and Business Analytics',
+    'niko stein': 'Chair of Information Systems and Business Analytics',
+    'aabhash dhakal': 'Chair of Information Systems and Business Analytics',
+    'julien froidefond': 'Chair of Information Systems and Business Analytics',
+    'nico elbert': 'Chair of Information Systems and Business Analytics',
+    'robin derzbach': 'Chair of Information Systems and Business Analytics',
+    'tim lachner': 'Chair of Information Systems and Business Analytics',
+    'richard pibernik': 'Chair of Logistics and Quantitative Methods',
+    'can ozbas': 'Chair of Logistics and Quantitative Methods',
+    'ivane antonov': 'Chair of Logistics and Quantitative Methods',
+    'kai gunder': 'Chair of Logistics and Quantitative Methods',
+    'magnus maichle': 'Chair of Logistics and Quantitative Methods',
+    'muge dedeoglu': 'Chair of Logistics and Quantitative Methods',
+    'sohom mukherjee': 'Chair of Logistics and Quantitative Methods',
+    'anh duy pham': 'Chair of Logistics and Quantitative Methods',
+    'christiane kleespies': 'Chair of Logistics and Quantitative Methods & Chair of Information Systems Engineering',
+    'frederic thiesse': 'Chair of Information Systems Engineering',
+    'manuel zall': 'Chair of Information Systems Engineering',
+    'martin mohle': 'Chair of Information Systems Engineering',
+    'martin moehle': 'Chair of Information Systems Engineering',
+    'sofia scattolin': 'Chair of Information Systems Engineering',
+    'gunther gust': 'Chair of Business Informatics and AI in Business',
+    'justus ameling': 'Chair of Business Informatics and AI in Business',
+    'vanessa haustein': 'Chair of Business Informatics and AI in Business',
+    'viet nguyen': 'Chair of Business Informatics and AI in Business',
+    'lucas stich': 'Junior Professorship of Marketing Analytics',
+    'carla hamm': 'Junior Professorship of Marketing Analytics',
+    'christian klocker': 'Chair of Business Journalism and Business Communication',
+    'christian kloecker': 'Chair of Business Journalism and Business Communication',
+    'lea freimann': 'Chair of Business Journalism and Business Communication',
+}
+
+
+def _department_key(name):
+    bare = seminar.TITLE_PREFIX_RE.sub('', (name or '').strip()).strip().replace('-', ' ').replace('ß', 'ss').replace('ı', 'i')
+    folded = ''.join(ch for ch in unicodedata.normalize('NFKD', bare) if not unicodedata.combining(ch))
+    return ' '.join(folded.casefold().split())
+
+
+def presenter_department(person):
+    if 'department' in person:
+        return (person.get('department') or '').strip()
+    return DEFAULT_DEPARTMENTS.get(_department_key(person.get('name')), '')
+
+
+def presenter_affiliation(person):
+    dept = presenter_department(person)
+    if not dept:
+        return ''
+    academic_role = (person.get('academic_role') or '').strip()
+    if academic_role == 'PhD' or (not academic_role and person.get('role') == 'student'):
+        return f'PhD student at {dept}'
+    return dept
+
+
+def presenter_display_name(person):
+    name = (person.get('name') or '').strip()
+    if not name or re.match(r'^(?:Jun\.-Prof\.|Prof\.|Professor|Dr\.|PD)(?:\s|$)', name, re.IGNORECASE):
+        return name
+    academic_role = person.get('academic_role', '')
+    if academic_role == 'Postdoc' or name.casefold() in DOCTOR_NAMES:
+        return f'Dr. {name}'
+    if person.get('role') == 'professor' or academic_role == 'Professor':
+        return f'Prof. Dr. {name}'
+    return name
 MATERIAL_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 
@@ -113,12 +181,15 @@ def listing(store, session, viewer_id=None):
         talk = own(session, person['id'])
         if talk and (viewer_id is not None or talk['visibility'] == 'public'):
             presenters = [person, *[eligible[key] for key in talk.get('co_presenter_ids', []) if key in eligible]]
-            row = dict(name=' & '.join(presenter['name'] for presenter in presenters), title=talk['title'], abstract=talk.get('abstract', ''))
+            row = dict(name=' & '.join(presenter_display_name(presenter) for presenter in presenters), title=talk['title'], abstract=talk.get('abstract', ''))
+            departments = list(dict.fromkeys(dept for dept in (presenter_affiliation(presenter) for presenter in presenters) if dept))
+            if departments:
+                row['department'] = ' · '.join(departments)
             if viewer_id is None and talk['files'].get('explainer', {}).get('path'):
                 file = talk['files']['explainer']
                 row['files'] = {'explainer':{key:file[key] for key in ('path', 'mime', 'name')}}
             if viewer_id is not None:
-                row['presenters'] = [{key:presenter[key] for key in ('id', 'name', 'email')} for presenter in presenters]
+                row['presenters'] = [dict(id=presenter['id'], name=presenter_display_name(presenter), email=presenter['email'], department=presenter_department(presenter)) for presenter in presenters]
                 row['participant_id'] = person['id']
                 row['email'] = person['email']
                 row.update({key:talk[key] for key in ('abstract', 'visibility', 'status', 'presentation_minutes', 'questions_minutes', 'explainer_url', 'slides_url', 'files')})
@@ -339,7 +410,7 @@ def material(store, token, file_id, public=False):
         return dict(name=row[0], mime=row[1], content=row[2])
 
 
-def material_meta(store, token, file_id, *, public=False, event_name=''):
+def material_meta(store, token, file_id, *, public=False, event_name='', event_kind='seminar', event_location='', timezone='Europe/Berlin'):
     with store.session() as session:
         row = session.execute(select(PresentationFile.name, PresentationFile.mime, PresentationFile.path,
                                      PresentationFile.kind, Invitation.id, Invitation.data, Presentation.data)
@@ -355,18 +426,33 @@ def material_meta(store, token, file_id, *, public=False, event_name=''):
             store.lookup(session, token)
         eligible = {person['id']:person for person in store.records(session)
                     if person['active'] and person.get('role') in PRESENTER_ROLES}
-        presenters = [owner['name'], *[eligible[key]['name'] for key in talk.get('co_presenter_ids', [])
-                                       if key in eligible and key != owner_id]]
+        presenter_records = [owner, *[eligible[key] for key in talk.get('co_presenter_ids', [])
+                                      if key in eligible and key != owner_id]]
+        presenters = [presenter_display_name(p) for p in presenter_records]
+        departments = list(dict.fromkeys(dept for dept in (presenter_department(p) for p in presenter_records) if dept))
+        affiliation = ' · '.join(departments) if departments else 'University of Würzburg'
         state = store.state(session)
+        final = state.get('final_event') or {}
+        room = (state.get('programme') or {}).get('room', '').strip()
+        raw_location = room or (final.get('location') or event_location or '').strip()
+        if re.search(r'location to be confirmed|test session', raw_location, re.IGNORECASE):
+            raw_location = ''
         parts = (path or '').split('/')
-        day = parts[2] if len(parts) >= 4 else (state.get('final_event') or {}).get('start', '')[:10]
+        day = parts[2] if len(parts) >= 4 else final.get('start', '')[:10]
         return dict(
             title=talk.get('title', ''),
             abstract=talk.get('abstract', ''),
             presenters=presenters,
             name=' & '.join(presenters),
+            affiliation=affiliation,
             date=day,
+            start=final.get('start', ''),
+            end=final.get('end', ''),
+            timezone=final.get('timezone') or timezone or 'Europe/Berlin',
+            room=room,
+            location=raw_location,
             event_name=event_name,
+            event_kind=event_kind,
             visibility=talk.get('visibility', 'internal'),
             presentation_minutes=talk.get('presentation_minutes'),
             questions_minutes=talk.get('questions_minutes'),

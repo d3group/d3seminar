@@ -18,6 +18,7 @@ try {
   await mkdir(new URL('../test-results/', import.meta.url), {recursive:true});
   const page = await browser.newPage({viewport:{width:1440,height:1080}});
   page.setDefaultTimeout(10000);
+  await page.clock.setFixedTime(new Date('2026-10-01T12:00:00Z'));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(details.home);
@@ -73,7 +74,10 @@ try {
   assert.equal(await firstTable.locator('.talk-abstract-label').textContent(), 'Abstract');
   assert.equal(await firstTable.locator('.talk-abstract p').isVisible(), true);
   assert.equal(await firstTable.locator('.talk-abstract p').textContent(), 'How can a predictive model account for the decisions it informs?');
-  assert.ok((await firstTable.locator('.talk-abstract').boundingBox()).width > 800);
+  const descBox = await firstTable.locator('.talk-row .talk-description').boundingBox();
+  const slidesBox = await firstTable.locator('.talk-row .talk-material').boundingBox();
+  const absBox = await firstTable.locator('.talk-abstract').boundingBox();
+  assert.ok(absBox.x >= descBox.x - 1 && absBox.x + absBox.width <= slidesBox.x + slidesBox.width + 1 && absBox.width > descBox.width);
   const organizer = await browser.newPage();
   await organizer.goto(await page.locator('[data-event="seminar-1"]').getByRole('link', {name:'Organize event', exact:true}).getAttribute('href').then(href => new URL(href, details.base).href));
   await organizer.locator('#dashboard').waitFor();
@@ -107,12 +111,12 @@ try {
   await peek.goto(details.home);
   const preview = () => peek.locator('[data-event="seminar-1"] .agenda-preview');
   await preview().getByText('Decision-focused learning', {exact:false}).waitFor();
-  assert.match(await preview().textContent(), /Agenda.*1 talk.*Browser.*Decision-focused learning/);
-  assert.equal(await preview().locator('.agenda-preview-talk strong').textContent(), 'Browser');
+  assert.match(await preview().textContent(), /Agenda.*1 talk.*SR 321, Sanderring 2, University of Würzburg.*Internal Talk 1.*Decision-focused learning/);
+  assert.equal(await preview().locator('.agenda-preview-talk strong').textContent(), 'Internal Talk 1');
   assert.doesNotMatch(await preview().textContent(), /Browser Test|browser-test@example.com/);
   assert.equal(await preview().getByText('How can a predictive model account for the decisions it informs?', {exact:true}).count(), 0);
   assert.equal(await preview().locator('table, .material-download, .talk-duration-bar').count(), 0);
-  assert.ok((await preview().boundingBox()).height < 110);
+  assert.ok((await preview().boundingBox()).height < 135);
   await peek.locator('[data-event="seminar-1"] button.calendar-date').first().click();
   await peek.locator('.poll-option').first().getByLabel('Available', {exact:true}).check();
   await peek.getByRole('button', {name:'Save for later', exact:true}).click();
@@ -122,7 +126,7 @@ try {
   await peek.screenshot({path:root+'test-results/programme-agenda-preview-desktop.png', fullPage:true});
   await peek.setViewportSize({width:320,height:844});
   assert.equal(await peek.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  assert.ok((await preview().boundingBox()).height < 130);
+  assert.ok((await preview().boundingBox()).height < 165);
   await peek.screenshot({path:root+'test-results/programme-agenda-preview-mobile.png', fullPage:true});
   await peek.locator('[data-event="seminar-2"] .event-disclosure-summary').click();
   await peek.getByRole('link', {name:'View agenda for Seminar 2', exact:true}).click();
@@ -308,8 +312,8 @@ try {
   assert.doesNotMatch(await visitor.locator('#agenda-list').textContent(), /browser-test@example.com|professor@example.com/);
   assert.equal(await visitor.locator('#agenda-list a[href^="mailto:"]').count(), 0);
   await peek.goto(details.base);
-  await preview().getByText('Browser', {exact:true}).waitFor();
-  assert.match(await preview().textContent(), /1 public talk/);
+  await preview().getByText('Public Talk 1', {exact:true}).waitFor();
+  assert.match(await preview().textContent(), /1 public talk.*SR 321, Sanderring 2, University of Würzburg/);
   assert.equal(await preview().getByText(' · Decision-focused learning', {exact:true}).count(), 1);
   assert.equal(await peek.getByText('Professor Test', {exact:true}).count(), 0);
   assert.equal(await peek.locator('form input[name="token"]').count(), 0);
@@ -326,9 +330,15 @@ try {
   assert.equal(await visitor.locator('#presentation-editor').isVisible(), false);
   assert.equal(await visitor.locator('form input[name="token"]').count(), 0);
   assert.equal(await visitor.locator('.public-talk-abstract-label').textContent(), 'Abstract');
+  assert.equal(await visitor.locator('.paper-affiliation').textContent(), 'University of Würzburg');
+  assert.equal(await visitor.locator('.paper-venue').textContent(), 'SR 321, Sanderring 2, University of Würzburg');
+  assert.doesNotMatch(await visitor.locator('.paper-datetime').textContent(), /:/);
+  assert.equal(await visitor.locator('.agenda-event-header').count(), 0);
+  assert.equal(await visitor.locator('#agenda-notice').isVisible(), false);
   assert.equal(await visitor.getByText('How can a predictive model account for the decisions it informs?', {exact:true}).count(), 1);
   assert.ok((await visitor.locator('.public-talk-abstract').boundingBox()).width > 800);
   assert.equal(await visitor.locator('.material-download, .talk-material').count(), 0);
+  await visitor.screenshot({path:root+'test-results/public-agenda-desktop.png', fullPage:true});
   const listing = await visitor.request.post(details.base + 'api/public-presentations', {data:{event_id:'seminar-1', token:'T'.repeat(43), include_votes:true, viewer_id:'d'.repeat(24)}});
   const data = await listing.json();
   assert.equal(listing.status(), 200);
@@ -350,6 +360,8 @@ try {
   assert.equal(await publicReader.locator('#talk-visibility').textContent(), 'Public');
   assert.equal(await publicReader.locator('#talk-title').textContent(), 'Decision-focused learning');
   assert.equal(await publicReader.locator('#talk-presenter').textContent(), 'Browser Test');
+  assert.equal(await publicReader.locator('#talk-affiliation').textContent(), ' (University of Würzburg)');
+  assert.equal(await publicReader.locator('#talk-location').textContent(), 'SR 321, Sanderring 2, University of Würzburg');
   assert.equal(await publicReader.locator('#talk-abstract').textContent(), 'How can a predictive model account for the decisions it informs?');
   await publicReader.screenshot({path:root+'test-results/talk-page-desktop.png'});
   await publicReader.setViewportSize({width:390,height:844});
@@ -454,7 +466,8 @@ try {
   const publicJoint = await page.request.post(details.api + 'api/public-presentations', {data:{event_id:'seminar-3'}});
   assert.deepEqual((await publicJoint.json()).presentations, [{name:'Browser Test & Professor Test', title:'A joint research update', abstract:''}]);
   await partner.close();
-  // Finalizing a historical event closes every content control but keeps publication available.
+  // Finalizing a historical event closes every content control, hides open slots, and keeps publication available.
+  await page.clock.setFixedTime(new Date('2026-10-23T12:00:00Z'));
   const dashboardResponse = await page.request.post(details.api + 'api/admin', {data:{action:'dashboard', event_id:'seminar-1', token:'T'.repeat(43)}});
   const dashboard = await dashboardResponse.json();
   assert.equal(dashboardResponse.status(), 200);
@@ -463,6 +476,13 @@ try {
   assert.equal(finalized.status(), 200, await finalized.text());
   await page.goto(details.base + 'agenda.html?present=seminar-1#token=' + 'T'.repeat(43));
   await page.locator('#talk-edit-window').filter({hasText:'Editing closed'}).waitFor();
+  assert.equal(await page.locator('[data-event="seminar-1"] .agenda-timing').textContent(), 'Friday, 9 October 2026, 14:00–16:00');
+  assert.equal(await page.locator('[data-event="seminar-1"] .agenda-venue').textContent(), 'SR 321, Sanderring 2, University of Würzburg');
+  assert.doesNotMatch(await page.locator('[data-event="seminar-1"]').textContent(), /Programme to follow|Draft running order|Provisional title/);
+  assert.equal(await page.locator('[data-event="seminar-1"] .talk-abstract .paper-schedule').count(), 0);
+  assert.equal(await page.locator('[data-event="seminar-1"] .agenda-open-slot').count(), 0);
+  assert.equal(await page.locator('[data-event="seminar-2"] .agenda-open-slot').count(), 0);
+  assert.equal(await page.locator('[data-event="onsite"] .agenda-open-slot').count(), 2);
   for (const id of ['talk-title', 'talk-abstract', 'explainer-file', 'slides-file', 'presentation-minutes']) {
     assert.equal(await page.locator('#' + id).isDisabled(), true);
   }

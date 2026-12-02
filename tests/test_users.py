@@ -51,7 +51,7 @@ class UsersTests(unittest.TestCase):
         for row in rows:
             self.assertRegex(row['id'], r'^[a-f0-9]{24}$')
             self.assertRegex(row['token'], r'^[A-Za-z0-9_-]{43}$')
-        expected = sorted([dict(row, email=row['email'] or None, is_organizer=0, is_archived=0) for row in rows], key=lambda row:row['id'])
+        expected = sorted([dict(row, email=row['email'] or None, department=None, is_organizer=0, is_archived=0) for row in rows], key=lambda row:row['id'])
         self.assertEqual(self.records(), expected)
         self.assertEqual(self.records('invitations'), before)
         self.assertEqual((self.root / 'invitations.json').read_bytes(), original_invites)

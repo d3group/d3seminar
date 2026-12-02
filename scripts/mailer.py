@@ -63,8 +63,8 @@ def messages(plan, row):
     return mails
 
 
-def run(settings, directory, kind, send=False, event='next'):
-    plans = api(settings, 'preview_queued')['plans'] if kind == 'queued' else [api(settings, 'preview_mail', mail_event=event, kind=kind)]
+def run(settings, directory, mode='queued', send=False):
+    plans = api(settings, 'preview_queued')['plans'] if mode == 'queued' else [api(settings, 'preview_mail')]
     if any(plan['sender'] != settings['sender_email'] for plan in plans):
         raise ValueError('The local sender address and organiser address differ. Update the local email settings first.')
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -73,9 +73,10 @@ def run(settings, directory, kind, send=False, event='next'):
     rows = [(plan, row, messages(plan, row)) for plan in plans for row in plan['messages']]
     print(f'{len(rows)} recipient(s), {sum(len(mails) for _, _, mails in rows)} email(s) from {settings["sender_email"]}')
     for plan, row, mails in rows:
+        prefix = plan.get('batch_id', 'draft')
         for index, mail in enumerate(mails):
             suffix = f'-calendar-{index}' if index else ''
-            path = outbox / f'{plan["event_id"]}-{row["id"]}-{plan["kind"]}{suffix}.eml'
+            path = outbox / f'{prefix}-{row["id"]}{suffix}.eml'
             path.write_bytes(bytes(mail)); path.chmod(0o600)
         print(f'  {row["name"]} <{row["to"]}> — {row["subject"]}')
     print(f'Private message previews: {outbox}')
@@ -93,12 +94,14 @@ def run(settings, directory, kind, send=False, event='next'):
             sent, skipped = 0, 0
             for plan, row, mails in rows:
                 message_id = mails[0]['Message-ID']
-                claim = api(settings, 'claim_mail', event_id=plan['event_id'], kind=plan['kind'], participant_id=row['id'],
-                            preview=row['preview'], message_id=message_id, **({'batch_id':plan['batch_id']} if 'batch_id' in plan else {}))
+                claim = api(settings, 'claim_mail', participant_id=row['id'],
+                            preview=row['preview'], message_id=message_id,
+                            **({'batch_id':plan['batch_id']} if 'batch_id' in plan else {}))
                 if not claim['claimed']:
                     skipped += 1
                     continue
-                receipt_path = outbox / f'{plan["event_id"]}-{row["id"]}-{plan["kind"]}-delivery.json'
+                prefix = plan.get('batch_id', 'draft')
+                receipt_path = outbox / f'{prefix}-{row["id"]}-delivery.json'
                 receipts = [dict(message_id=mail['Message-ID'], subject=str(mail['Subject']), status='pending') for mail in mails]
                 for mail, receipt in zip(mails, receipts, strict=True):
                     receipt['status'] = 'attempted'
@@ -106,7 +109,7 @@ def run(settings, directory, kind, send=False, event='next'):
                     smtp.send_message(mail, from_addr=plan['sender'], to_addrs=[row['to']])
                     receipt['status'] = 'accepted'
                     seminar.save_private(receipt_path, receipts)
-                api(settings, 'finish_mail', event_id=plan['event_id'], participant_id=row['id'], key=row['key'], message_id=message_id)
+                api(settings, 'finish_mail', participant_id=row['id'], key=row['key'], message_id=message_id)
                 sent += 1
             print(f'All messages accepted for {sent} recipient(s); {skipped} skipped because eligibility changed.')
     finally:
@@ -115,15 +118,14 @@ def run(settings, directory, kind, send=False, event='next'):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('kind', choices=['setup', 'initial', 'invite', 'remind', 'present', 'confirm', 'queued'])
-    parser.add_argument('--event', default='next', help='Defaults to the next upcoming seminar; optionally choose an event id')
+    parser.add_argument('mode', nargs='?', default='queued', choices=['setup', 'queued', 'draft'])
     parser.add_argument('--send', action='store_true', help='Send after the local password prompt; default is preview only')
     parser.add_argument('--from-settings', type=Path, default=seminar.ROOT/'data/settings.json', help='Existing private settings to import once')
     parser.add_argument('--api-url', default='http://localhost:8080/', help='Backend root URL for setup; use HTTPS for a hosted backend')
     args = parser.parse_args()
     PRIVATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        if args.kind == 'setup':
+        if args.mode == 'setup':
             path = PRIVATE/'settings.json'
             if path.exists():
                 raise ValueError('Local email settings already exist. Edit .mailer/settings.json to change them.')
@@ -137,7 +139,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError('Another local email command is running.') from None
-            run(seminar.read_json(PRIVATE/'settings.json'), PRIVATE, args.kind, args.send, args.event)
+            run(seminar.read_json(PRIVATE/'settings.json'), PRIVATE, args.mode, args.send)
     except (ValueError, OSError, KeyError, smtplib.SMTPException) as error:
         parser.exit(1, f'Email service stopped: {error}\nAny attempted messages are excluded from automatic retries. Check delivery records before retrying.\n')
 

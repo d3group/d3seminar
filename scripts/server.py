@@ -166,10 +166,14 @@ class Store:
                 role_totals[slot['id']] = groups
             state = self.state(session)
             final = state.get('final_event')
-            # Public data is an explicit projection: never include the private programme or roster.
+            room = (state.get('programme') or {}).get('room', '').strip()
+            # Public data is an explicit projection: never include private programme notes or the roster.
             final = {key:final[key] for key in ('slot_id', 'start', 'end')} if final else None
+            if final and room:
+                final['location'] = room
             return dict(poll=poll, final_event=final, availability_closed=bool(state.get('availability_closed')),
                         totals=totals, role_totals=role_totals, presentations=presentations.listing(self, session),
+                        **({'room':room} if room else {}),
                         **({'disabled_slot_ids':state['disabled_slot_ids']} if state.get('disabled_slot_ids') else {}))
 
     def respond(self, params):
@@ -495,8 +499,12 @@ def create_app(service):
         event_id, store, file_id = find_material(request.args.get('path'))
         event = next((item for item in service.config.get('events', []) if item['id'] == event_id), {})
         try:
-            meta = presentations.material_meta(store, request.headers.get('X-Invitation-Token'), file_id,
-                                               public=True, event_name=event.get('name', ''))
+            meta = presentations.material_meta(
+                store, request.headers.get('X-Invitation-Token'), file_id,
+                public=True, event_name=event.get('name', ''),
+                event_kind=event.get('kind', 'seminar'),
+                event_location=event.get('location') or service.config.get('location', ''),
+                timezone=event.get('timezone') or service.config.get('timezone', 'Europe/Berlin'))
         except ValueError:
             abort(401)
         return Response(app.json.dumps(dict(ok=True, **meta)), content_type='application/json; charset=utf-8', headers={
@@ -588,17 +596,19 @@ def create_app(service):
             user_id = users.save(organizer, data.get('user'), data.get('version'), None if operator else data.get('token'))
             return dict(ok=True, user_id=user_id, is_organizer=operator or users.organizer_access(service.store, data.get('token')))
         if action == 'email_preview':
-            return dict(ok=True, **email_queue.preview(organizer, data.get('mail_event', 'next'), data.get('kind'), data.get('draft_version')))
+            return dict(ok=True, **email_queue.preview(organizer, data.get('draft_version')))
         if action == 'email_draft':
-            return dict(ok=True, **email_queue.draft(organizer, data.get('mail_event', 'next'), data.get('kind')))
+            return dict(ok=True, **email_queue.draft(organizer))
         if action == 'email_example':
-            return dict(ok=True, **email_queue.example(organizer, data.get('mail_event', 'next'), data.get('kind'),
-                        dict(subject=data.get('subject'), body=data.get('body'))))
+            return dict(ok=True, **email_queue.example(
+                organizer, dict(subject=data.get('subject'), body=data.get('body')),
+                bool(data.get('include_calendar', False))))
         if action == 'save_email_draft':
-            return dict(ok=True, **email_queue.save_draft(organizer, data.get('mail_event', 'next'), data.get('kind'),
-                        dict(subject=data.get('subject'), body=data.get('body')), data.get('version'), data.get('audience')))
+            return dict(ok=True, **email_queue.save_draft(
+                organizer, dict(subject=data.get('subject'), body=data.get('body')),
+                data.get('version'), data.get('audience'), data.get('include_calendar')))
         if action == 'queue_mail':
-            batch_id = email_queue.enqueue(organizer, data.get('mail_event', 'next'), data.get('kind'), data.get('version'))
+            batch_id = email_queue.enqueue(organizer, data.get('version'))
             return dict(ok=True, batch_id=batch_id)
         if action == 'mail_batches':
             return dict(ok=True, batches=email_queue.listing(organizer))
@@ -654,11 +664,11 @@ def create_app(service):
             organizer.save_programme(data['event_id'], data['programme'], data['snapshot'])
             return dict(ok=True)
         if action == 'preview_mail':
-            return dict(ok=True, **organizer.preview_mail(data.get('mail_event', data.get('event_id', 'next')), data['kind']))
+            return dict(ok=True, **organizer.preview_mail())
         if action == 'claim_mail':
-            return dict(ok=True, **organizer.claim_mail(data['event_id'], data['kind'], data['participant_id'], data['preview'], data['message_id'], data.get('batch_id')))
+            return dict(ok=True, **organizer.claim_mail(data['participant_id'], data['preview'], data['message_id'], data.get('batch_id')))
         if action == 'finish_mail':
-            organizer.finish_mail(data['event_id'], data['participant_id'], data['key'], data['message_id'])
+            organizer.finish_mail(data['participant_id'], data['key'], data['message_id'])
             return dict(ok=True)
         raise ValueError('Unknown admin action.')
 

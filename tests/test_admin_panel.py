@@ -85,32 +85,30 @@ class AdminPanelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'finalized'):
                 store.respond(dict(token='A'*43, partial='true', revision=invite['revision'], **{'answer:' + chosen:'available'}))
 
-        for kind, event_ids in [('invite', ('seminar-2', 'seminar-3')), ('confirm', ('seminar-2',))]:
-            plan = self.service.organizer.preview_mail('seminar-2', kind)
-            row = plan['messages'][0]
-            self.assertEqual(len(row['attachments']), len(event_ids))
-            self.assertNotIn('Please set your preferences', row['body'])
-            expected_events = [self.service.stores[event_id].dashboard()['state']['final_event'] for event_id in event_ids]
-            outgoing = mailer.messages(plan, row)
-            self.assertEqual(len(outgoing), 1 + len(event_ids))
-            self.assertFalse(any(part.get_content_type() == 'text/calendar' for part in outgoing[0].walk()))
-            for request, event in zip(outgoing[1:], expected_events, strict=True):
-                mail = BytesParser(policy=policy.default).parsebytes(request.as_bytes())
-                self.assertEqual(mail.get_content_type(), 'multipart/alternative')
-                part = next(part for part in mail.walk() if part.get_content_type() == 'text/calendar')
-                self.assertEqual(part.get_content_disposition(), 'inline')
-                self.assertIsNone(part.get_filename())
-                self.assertEqual(part.get_content_type(), 'text/calendar')
-                self.assertEqual(part.get_param('method'), 'REQUEST')
-                calendar = part.get_payload(decode=True).decode().replace('\r\n ', '')
-                self.assertEqual(calendar.count('BEGIN:VEVENT'), 1)
-                self.assertIn('UID:' + event['campaign_id'] + '@d3seminar', calendar)
-                self.assertIn('ORGANIZER:mailto:organizer@example.org', calendar)
-                self.assertIn('ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:ada@example.org', calendar)
-            if kind == 'invite':
-                invite_key = row['key']
-            else:
-                self.assertEqual(row['key'], invite_key)
+        draft = self.api('email_draft').json
+        self.assertEqual(self.api('save_email_draft', subject=draft['subject'], body=draft['body'],
+                                  version=draft['version'], include_calendar=True).status_code, 200)
+        plan = self.service.organizer.preview_mail()
+        row = plan['messages'][0]
+        event_ids = ('seminar-2', 'seminar-3')
+        self.assertEqual(len(row['attachments']), len(event_ids))
+        expected_events = [self.service.stores[event_id].dashboard()['state']['final_event'] for event_id in event_ids]
+        outgoing = mailer.messages(plan, row)
+        self.assertEqual(len(outgoing), 1 + len(event_ids))
+        self.assertFalse(any(part.get_content_type() == 'text/calendar' for part in outgoing[0].walk()))
+        for request, event in zip(outgoing[1:], expected_events, strict=True):
+            mail = BytesParser(policy=policy.default).parsebytes(request.as_bytes())
+            self.assertEqual(mail.get_content_type(), 'multipart/alternative')
+            part = next(part for part in mail.walk() if part.get_content_type() == 'text/calendar')
+            self.assertEqual(part.get_content_disposition(), 'inline')
+            self.assertIsNone(part.get_filename())
+            self.assertEqual(part.get_content_type(), 'text/calendar')
+            self.assertEqual(part.get_param('method'), 'REQUEST')
+            calendar = part.get_payload(decode=True).decode().replace('\r\n ', '')
+            self.assertEqual(calendar.count('BEGIN:VEVENT'), 1)
+            self.assertIn('UID:' + event['campaign_id'] + '@d3seminar', calendar)
+            self.assertIn('ORGANIZER:mailto:organizer@example.org', calendar)
+            self.assertIn('ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:ada@example.org', calendar)
 
     def test_users_permissions_handover_and_safe_removal(self):
         for action in ('users', 'save_user', 'email_preview', 'email_draft', 'email_example', 'save_email_draft', 'queue_mail', 'mail_batches', 'cancel_mail'):
@@ -142,7 +140,9 @@ class AdminPanelTests(unittest.TestCase):
             token = session.get(User, person['id']).token
         self.assertEqual(self.store.invitation(token)['role'], 'member')
         self.assertEqual(self.api('users', token=token).status_code, 403)
-        plan = self.service.organizer.preview_mail('seminar-1', 'present')
+        draft = self.api('email_draft').json
+        self.api('save_email_draft', subject=draft['subject'], body=draft['body'], version=draft['version'], audience='students')
+        plan = self.service.organizer.preview_mail()
         self.assertNotIn(person['id'], [row['id'] for row in plan['messages']])
 
     def test_disabled_options_preserve_choices_and_reject_stale_form_edits(self):
@@ -200,8 +200,6 @@ class AdminPanelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'archived'):
             presentations.save(self.store, 'A'*43, dict(title='Late submission'))
         with self.assertRaisesRegex(ValueError, 'archived'):
-            self.service.organizer.preview_mail('seminar-1', 'present')
-        with self.assertRaisesRegex(ValueError, 'archived'):
             presentations.move(self.service.stores['seminar-2'], self.store, 'a'*24,
                                moved.json['destination']['presentation_order_version'])
 
@@ -218,7 +216,7 @@ class AdminPanelTests(unittest.TestCase):
         self.assertEqual(len(self.store.invitation('A'*43)['answers']), 1)
         with self.store.session() as session:
             self.assertEqual(presentations.own(session, 'a'*24), talk)
-        self.assertEqual(self.service.organizer.preview_mail('seminar-1', 'invite')['messages'][0]['name'], 'Ada Full Name')
+        self.assertEqual(self.service.organizer.preview_mail()['messages'][0]['name'], 'Ada Full Name')
         self.assertEqual(self.save(person, email='bad').status_code, 400)
 
     def test_removal_revokes_every_event_and_restoration_keeps_authors_work(self):
@@ -234,7 +232,7 @@ class AdminPanelTests(unittest.TestCase):
             with self.assertRaises(ValueError): store.invitation(token)
         with self.store.session() as session:
             self.assertEqual(presentations.own(session, bea['id']), talk)
-        self.assertNotIn('bea@example.org', str(self.service.organizer.preview_mail('seminar-1', 'invite')))
+        self.assertNotIn('bea@example.org', str(self.service.organizer.preview_mail()))
         self.assertEqual(self.save(bea).status_code, 200)
         self.assertEqual(self.store.invitation(token)['presentation'], talk)
         (self.root / 'participants.csv').write_text('name,email,role\nAda Example,ada@example.org,student\n')
@@ -288,16 +286,16 @@ class AdminPanelTests(unittest.TestCase):
         self.assertTrue(self.service.stores['onsite'].invitation(token))
 
     def test_email_preview_queue_and_local_delivery(self):
-        draft = self.api('email_draft', kind='invite', mail_event='next').json
+        draft = self.api('email_draft').json
         self.assertTrue(draft.get('ok'), draft)
-        self.assertEqual(self.api('save_email_draft', kind='invite', mail_event=draft['event_id'], version=draft['version'],
-                                 subject='Planning together: {event_name}', body=draft['body'] + '\nYour ideas are welcome.').status_code, 200)
-        preview = self.api('email_preview', kind='invite', mail_event='next').json
+        self.assertEqual(self.api('save_email_draft', version=draft['version'],
+                                 subject='Planning together: {semester}', body=draft['body'] + '\nYour ideas are welcome.').status_code, 200)
+        preview = self.api('email_preview').json
         self.assertTrue(preview.get('ok'), preview)
         self.assertNotIn('A'*43, str(preview))
-        queued = self.api('queue_mail', kind='invite', mail_event='next', version=preview['version'])
+        queued = self.api('queue_mail', version=preview['version'])
         self.assertEqual(queued.status_code, 200, queued.json)
-        duplicate = self.api('queue_mail', kind='invite', mail_event='next', version=preview['version'])
+        duplicate = self.api('queue_mail', version=preview['version'])
         self.assertEqual(queued.json['batch_id'], duplicate.json['batch_id'])
         self.assertEqual(self.api('preview_queued').status_code, 403)
         def local_api(settings, action, **data):
@@ -312,7 +310,7 @@ class AdminPanelTests(unittest.TestCase):
             client = smtp.return_value.__enter__.return_value
             self.assertEqual(client.send_message.call_count, 1)
             sent = client.send_message.call_args.args[0]
-            self.assertEqual(sent['Subject'], 'Planning together: Seminar 1')
+            self.assertEqual(sent['Subject'], f"Planning together: {self.service.config['semester']}")
             self.assertIn('Your ideas are welcome.', sent.get_body(preferencelist=('plain',)).get_content())
             mailer.run(self.settings, self.root/'mail', 'queued', send=True)
             self.assertEqual(client.send_message.call_count, 1)
@@ -321,20 +319,20 @@ class AdminPanelTests(unittest.TestCase):
 
     def test_professor_audience_filters_preview_queue_and_local_sender(self):
         result = self.save(dict(name='Professor Example', email='professor@example.org', role='Professor',
-                                is_organizer=False, is_archived=False, events=['seminar-1']))
+                                is_organizer=False, is_archived=False, events=['seminar-1', 'seminar-2']))
         self.assertEqual(result.status_code, 200, result.json)
-        everyone = self.api('email_preview', kind='invite', mail_event='seminar-1').json
+        everyone = self.api('email_preview').json
         self.assertEqual(len(everyone['messages']), 2)
-        draft = self.api('email_draft', kind='invite', mail_event='seminar-1').json
+        draft = self.api('email_draft').json
         self.assertEqual(draft['audience'], 'all')
-        saved = self.api('save_email_draft', kind='invite', mail_event='seminar-1',
-                         subject=draft['subject'], body=draft['body'], version=draft['version'], audience='professors')
+        saved = self.api('save_email_draft', subject=draft['subject'], body=draft['body'],
+                         version=draft['version'], audience='professors')
         self.assertEqual(saved.status_code, 200, saved.json)
-        self.assertEqual(self.api('queue_mail', kind='invite', mail_event='seminar-1', version=everyone['version']).status_code, 400)
-        preview = self.api('email_preview', kind='invite', mail_event='seminar-1').json
+        self.assertEqual(self.api('queue_mail', version=everyone['version']).status_code, 400)
+        preview = self.api('email_preview').json
         self.assertEqual(preview['audience'], 'professors')
         self.assertEqual([m['to'] for m in preview['messages']], ['professor@example.org'])
-        self.assertEqual(self.api('queue_mail', kind='invite', mail_event='seminar-1', version=preview['version']).status_code, 200)
+        self.assertEqual(self.api('queue_mail', version=preview['version']).status_code, 200)
         self.assertEqual(self.api('mail_batches').json['batches'][0]['audience'], 'professors')
         def local_api(settings, action, **data):
             result = self.api(action, secret='operator-test', **data)
@@ -348,184 +346,157 @@ class AdminPanelTests(unittest.TestCase):
             self.assertEqual(client.send_message.call_count, 1)
             self.assertEqual(client.send_message.call_args.args[0]['To'], 'professor@example.org')
 
-    def test_professor_reminders_still_skip_completed_responses(self):
+    def test_unanswered_audience_skips_fully_completed_participants(self):
         result = self.save(dict(name='Professor Example', email='professor@example.org', role='Professor',
                                 is_organizer=False, is_archived=False, events=['seminar-1']))
         self.assertEqual(result.status_code, 200)
         professor = next(p for p in self.roster()['users'] if p['role'] == 'Professor')
         with self.store.session() as session:
-            token = session.get(User, professor['id']).token
-        invitation = self.store.invitation(token)
-        records = self.service.organizer.records('seminar-1')
-        for person in records:
-            person['deliveries']['invite:' + person['revision']] = dict(status='sent')
-        self.service.organizer.save_delivery_records('seminar-1', records)
-        draft = self.api('email_draft', kind='remind', mail_event='seminar-1').json
-        result = self.api('save_email_draft', kind='remind', mail_event='seminar-1',
-                          subject=draft['subject'], body=draft['body'], version=draft['version'], audience='professors')
+            prof_token = session.get(User, professor['id']).token
+        draft = self.api('email_draft').json
+        result = self.api('save_email_draft', subject=draft['subject'], body=draft['body'],
+                          version=draft['version'], audience='unanswered')
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(len(self.api('email_preview', kind='remind', mail_event='seminar-1').json['messages']), 1)
-        self.store.respond(dict(token=token, revision=invitation['revision'], response_version=invitation['response_version'],
-                                **{'answer:' + slot['id']:'available' for slot in invitation['poll']['slots']}))
-        self.assertEqual(self.api('email_preview', kind='remind', mail_event='seminar-1').json['messages'], [])
+        self.assertEqual(len(self.api('email_preview').json['messages']), 2)
+        prof_invite = self.store.invitation(prof_token)
+        self.store.respond(dict(token=prof_token, revision=prof_invite['revision'], response_version=prof_invite['response_version'],
+                                **{'answer:' + slot['id']: 'available' for slot in prof_invite['poll']['slots']}))
+        self.assertEqual([m['to'] for m in self.api('email_preview').json['messages']], ['ada@example.org'])
+        for event_id in ('seminar-1', 'seminar-2', 'seminar-3'):
+            store = self.service.stores[event_id]
+            invite = store.invitation('A'*43)
+            store.respond(dict(token='A'*43, revision=invite['revision'], response_version=invite['response_version'],
+                               **{'answer:' + slot['id']: 'available' for slot in invite['poll']['slots']}))
+        self.assertEqual([m['to'] for m in self.api('email_preview').json['messages']], ['ada@example.org'])
+        onsite = self.service.stores['onsite']
+        invite = onsite.invitation('A'*43)
+        onsite.respond(dict(token='A'*43, revision=invite['revision'], response_version=invite['response_version'],
+                            **{'answer:' + slot['id']: 'available' for slot in invite['poll']['slots']}))
+        self.assertEqual(self.api('email_preview').json['messages'], [])
 
     def test_audience_change_invalidates_queued_messages_and_rejects_invalid_audience(self):
-        draft = self.api('email_draft', kind='initial', mail_event='seminar-1').json
-        preview = self.api('email_preview', kind='initial', mail_event='seminar-1').json
-        batch = self.api('queue_mail', kind='initial', mail_event='seminar-1', version=preview['version']).json['batch_id']
+        draft = self.api('email_draft').json
+        preview = self.api('email_preview').json
+        batch = self.api('queue_mail', version=preview['version']).json['batch_id']
         row = self.api('preview_queued', secret='operator-test').json['plans'][0]['messages'][0]
         for audience in ('unknown', '', ['all']):
-            result = self.api('save_email_draft', kind='initial', mail_event='seminar-1',
-                              subject=draft['subject'], body=draft['body'], version=draft['version'], audience=audience)
+            result = self.api('save_email_draft', subject=draft['subject'], body=draft['body'],
+                              version=draft['version'], audience=audience)
             self.assertEqual(result.status_code, 400)
-        self.assertEqual(self.api('save_email_draft', kind='initial', mail_event='seminar-1',
-                                 subject=draft['subject'], body=draft['body'], version=draft['version'], audience='professors').status_code, 200)
+        self.assertEqual(self.api('save_email_draft', subject=draft['subject'], body=draft['body'],
+                                 version=draft['version'], audience='professors').status_code, 200)
         self.assertEqual(self.api('preview_queued', secret='operator-test').json['plans'], [])
-        claim = self.api('claim_mail', secret='operator-test', kind='initial', participant_id=row['id'],
+        claim = self.api('claim_mail', secret='operator-test', participant_id=row['id'],
                          preview=row['preview'], message_id='<audience@example.org>', batch_id=batch)
         self.assertFalse(claim.json['claimed'])
 
-    def test_email_drafts_are_private_scoped_versioned_and_validated(self):
-        for kind in ('initial', 'invite', 'remind', 'present', 'confirm'):
-            draft = self.api('email_draft', kind=kind, mail_event='next').json
-            self.assertTrue(draft.get('ok'), draft)
-            self.assertIn('{name}', draft['body'])
-            self.assertNotIn('A'*43, str(draft))
-        draft = self.api('email_draft', kind='invite', mail_event='seminar-1').json
-        before_other = self.api('email_draft', kind='invite', mail_event='seminar-2').json
-        edited = dict(kind='invite', mail_event='seminar-1', version=draft['version'],
-                      subject='Hello {first_name}: {event_name}', body=draft['body'] + '\nA new idea: <script>alert(1)</script>')
+    def test_email_drafts_are_private_versioned_and_validated(self):
+        draft = self.api('email_draft').json
+        self.assertTrue(draft.get('ok'), draft)
+        self.assertIn('{first_name}', draft['body'])
+        self.assertIn('{programme_link}', draft['body'])
+        self.assertIn('{presentation_link}', draft['body'])
+        self.assertNotIn('A'*43, str(draft))
+        edited = dict(version=draft['version'],
+                      subject='Hello {first_name}: {semester}',
+                      body=draft['body'] + '\nA new idea: <script>alert(1)</script>')
         result = self.api('save_email_draft', **edited)
         self.assertEqual(result.status_code, 200, result.json)
-        saved = self.api('email_draft', kind='invite', mail_event='seminar-1').json
+        saved = self.api('email_draft').json
         self.assertEqual(saved['body'], edited['body'])
         self.assertNotEqual(saved['version'], draft['version'])
-        self.assertEqual(self.api('email_preview', kind='invite', mail_event='seminar-1', draft_version=draft['version']).status_code, 400)
+        self.assertEqual(self.api('email_preview', draft_version=draft['version']).status_code, 400)
         self.assertEqual(self.api('save_email_draft', **edited).status_code, 400)
-        self.assertEqual(self.api('email_draft', kind='invite', mail_event='seminar-2').json, before_other)
-        mail = self.service.organizer.preview_mail('seminar-1', 'invite')['messages'][0]
-        self.assertEqual(mail['subject'], 'Hello Ada: Seminar 1')
-        self.assertIn('Hello Ada Example,', mail['body'])
+        mail = self.service.organizer.preview_mail()['messages'][0]
+        self.assertEqual(mail['subject'], f"Hello Ada: {self.service.config['semester']}")
+        self.assertIn('Hello Ada,', mail['body'])
         self.assertNotIn('<script>', mail['html'])
         self.assertIn('&lt;script&gt;', mail['html'])
         for changes in [dict(subject='Bad\r\nBcc: outsider@example.org'), dict(body='{unknown}'),
-                        dict(body='{name.__class__} {deadline} {invitation_link}'), dict(body='No invitation link'),
-                        dict(subject='{schedule}'), dict(body=saved['body']+'\n#token='+'A'*43), dict(body='x'*20001)]:
+                        dict(body='{name.__class__} {programme_link}'), dict(body='No personal link'),
+                        dict(subject='{schedule}'), dict(body=saved['body']+'\n#token='+'A'*43), dict(body='x'*20001),
+                        dict(include_calendar='yes')]:
             invalid = dict(edited, version=saved['version'], **changes)
             self.assertEqual(self.api('save_email_draft', **invalid).status_code, 400)
-        self.assertEqual(self.api('email_draft', kind='invite', mail_event='seminar-1').json, saved)
+        self.assertEqual(self.api('email_draft').json, saved)
 
-    def test_invitation_update_can_omit_deadline_but_keeps_personal_link(self):
-        draft = self.api('email_draft', kind='invite', mail_event='seminar-2').json
-        content = dict(subject='Seminar planning update', body='Hello {first_name},\n\nAdd your talk: {presentation_link}\nYour event: {invitation_link}')
-        saved = self.api('save_email_draft', kind='invite', mail_event='seminar-2', version=draft['version'], **content)
-        self.assertEqual(saved.status_code, 200, saved.json)
-        self.assertEqual(saved.json['required_fields'], ['invitation_link'])
-        example = self.api('email_example', kind='invite', mail_event='seminar-2', **content)
-        self.assertEqual(example.status_code, 200, example.json)
-        for kind in ('initial', 'remind'):
-            self.assertEqual(self.api('email_example', kind=kind, mail_event='seminar-1', **content).status_code, 400)
-        self.assertEqual(self.api('email_example', kind='invite', mail_event='seminar-2',
-                                 subject='Missing link', body='Hello {first_name}').status_code, 400)
+    def test_draft_accepts_any_personal_link_placeholder(self):
+        for link_field in ('programme_link', 'presentation_link', 'invitation_link'):
+            draft = self.api('email_draft').json
+            content = dict(subject='Seminar planning update',
+                           body=f'Hello {{first_name}},\n\nOpen here: {{{link_field}}}')
+            saved = self.api('save_email_draft', version=draft['version'], **content)
+            self.assertEqual(saved.status_code, 200, saved.json)
+            self.assertEqual(saved.json['link_fields'], ['invitation_link', 'presentation_link', 'programme_link'])
+            example = self.api('email_example', **content)
+            self.assertEqual(example.status_code, 200, example.json)
+        self.assertEqual(self.api('email_example', subject='Missing link', body='Hello {first_name}').status_code, 400)
 
     def test_unsaved_email_examples_use_sender_renderer_without_changing_data(self):
         before = self.store.dashboard()
-        for kind in ('initial', 'invite', 'remind', 'present', 'confirm'):
-            event_id = 'onsite' if kind == 'confirm' else 'seminar-1'
-            saved = self.api('email_draft', kind=kind, mail_event=event_id).json
-            content = dict(subject='For {name}: {event_name}', body=saved['body']+'\nNew idea: <img src=x onerror=alert(1)>')
-            result = self.api('email_example', kind=kind, mail_event=event_id, **content)
-            self.assertEqual(result.status_code, 200, result.json)
-            example = result.json
-            self.assertIn('Person A', example['subject'])
-            self.assertEqual(example['to'], 'person.a@example.org')
-            self.assertNotIn('A'*43, str(example))
-            self.assertNotIn('<img', example['html'])
-            self.assertIn('&lt;img', example['html'])
-            self.assertEqual(example['provisional'], kind == 'confirm')
-            config = seminar.event_config(self.service.config, event_id)
-            poll = self.service.stores[event_id].dashboard()['poll']
-            state = dict(final_event=seminar.event_data(config, poll['slots'][0])) if kind == 'confirm' else {}
-            invite = dict(name='Person A', email='person.a@example.org', token='example-link', role='student', poll=poll)
-            later = self.service.organizer.upcoming_seminars()[1:] if kind == 'present' else []
-            expected = seminar.message_content(config, self.settings, invite, kind, state, later, content)
+        saved = self.api('email_draft').json
+        content = dict(subject='For {name}: {semester}', body=saved['body']+'\nNew idea: <img src=x onerror=alert(1)>')
+        for include_calendar in (False, True):
+            with patch.object(seminar, 'now', return_value='2026-10-05T12:00:00+00:00'):
+                result = self.api('email_example', include_calendar=include_calendar, **content)
+                self.assertEqual(result.status_code, 200, result.json)
+                example = result.json
+                self.assertIn('Person A', example['subject'])
+                self.assertEqual(example['to'], 'person.a@example.org')
+                self.assertNotIn('A'*43, str(example))
+                self.assertNotIn('<img', example['html'])
+                self.assertIn('&lt;img', example['html'])
+                self.assertEqual(example['provisional'], include_calendar)
+                calendars = self.service.organizer.provisional_calendar_example() if include_calendar else []
+                person = dict(name='Person A', email='person.a@example.org', token='example-link', role='student')
+                expected = seminar.message_content(
+                    self.service.config, self.settings, person, draft=content,
+                    schedule_text=self.service.organizer.programme_schedule_text(),
+                    calendar_events=calendars)
             for key in ('subject', 'body', 'html'):
                 self.assertEqual(example[key], expected[key])
             self.assertEqual(example['attachments'], [part['name'] for part in expected['attachments']])
-            self.assertEqual(self.api('email_draft', kind=kind, mail_event=event_id).json, saved)
+            self.assertEqual(self.api('email_draft').json, saved)
         self.assertEqual(self.store.dashboard(), before)
         self.assertEqual(self.api('mail_batches').json['batches'], [])
         self.assertFalse(self.service.stores['onsite'].dashboard()['state'].get('final_event'))
-        self.assertEqual(self.api('email_example', kind='invite', subject='{unknown}', body=content['body']).status_code, 400)
+        self.assertEqual(self.api('email_example', subject='{unknown}', body=content['body']).status_code, 400)
 
     def test_editing_a_queued_draft_requires_a_new_preview_before_delivery(self):
-        preview = self.api('email_preview', kind='initial', mail_event='next').json
-        batch = self.api('queue_mail', kind='initial', mail_event='next', version=preview['version']).json['batch_id']
+        preview = self.api('email_preview').json
+        batch = self.api('queue_mail', version=preview['version']).json['batch_id']
         plan = self.api('preview_queued', secret='operator-test').json['plans'][0]
         row = plan['messages'][0]
-        draft = self.api('email_draft', kind='initial', mail_event='next').json
-        self.assertEqual(self.api('save_email_draft', kind='initial', mail_event='seminar-1', version=draft['version'],
+        draft = self.api('email_draft').json
+        self.assertEqual(self.api('save_email_draft', version=draft['version'],
                                  subject=draft['subject'], body=draft['body']+'\nPlease join the discussion.').status_code, 200)
         self.assertEqual(self.api('preview_queued', secret='operator-test').json['plans'], [])
         self.assertEqual(self.api('mail_batches').json['batches'][0]['counts']['review'], 1)
-        stale = self.api('claim_mail', secret='operator-test', kind='initial', participant_id=row['id'],
+        stale = self.api('claim_mail', secret='operator-test', participant_id=row['id'],
                          preview=row['preview'], message_id='<stale@example.org>', batch_id=batch)
         self.assertEqual(stale.status_code, 400)
-        self.assertEqual(self.api('queue_mail', kind='initial', mail_event='next', version=preview['version']).status_code, 400)
-        revised = self.api('email_preview', kind='initial', mail_event='next').json
-        self.assertEqual(self.api('queue_mail', kind='initial', mail_event='next', version=revised['version']).status_code, 200)
+        self.assertEqual(self.api('queue_mail', version=preview['version']).status_code, 400)
+        revised = self.api('email_preview').json
+        self.assertEqual(self.api('queue_mail', version=revised['version']).status_code, 200)
         ready = self.api('preview_queued', secret='operator-test').json['plans']
         self.assertEqual(len(ready), 1)
         self.assertIn('Please join the discussion.', ready[0]['messages'][0]['body'])
 
     def test_cancellation_and_changed_recipients_cannot_be_sent_from_stale_queue(self):
-        preview = self.api('email_preview', kind='invite', mail_event='next').json
+        preview = self.api('email_preview').json
         self.assertTrue(preview.get('ok'), preview)
-        batch = self.api('queue_mail', kind='invite', mail_event='next', version=preview['version']).json['batch_id']
+        batch = self.api('queue_mail', version=preview['version']).json['batch_id']
         plan = self.api('preview_queued', secret='operator-test').json['plans'][0]
         self.assertEqual(self.api('cancel_mail', batch_id=batch).status_code, 200)
         row = plan['messages'][0]
-        claim = self.api('claim_mail', secret='operator-test', kind='invite', participant_id=row['id'],
+        claim = self.api('claim_mail', secret='operator-test', participant_id=row['id'],
                          preview=row['preview'], message_id='<test@example.org>', batch_id=batch)
         self.assertFalse(claim.json['claimed'])
         self.assertEqual(self.api('preview_queued', secret='operator-test').json['plans'], [])
-        self.api('queue_mail', kind='invite', mail_event='next', version=preview['version'])
+        self.api('queue_mail', version=preview['version'])
         self.save(self.roster()['users'][0], email='new@example.org')
         self.assertEqual(self.api('preview_queued', secret='operator-test').json['plans'], [])
-        self.assertEqual(self.api('queue_mail', kind='invite', mail_event='next', version=preview['version']).status_code, 400)
-
-    def test_initial_outreach_targets_first_seminar_once_and_enables_reminders(self):
-        with patch.object(self.service.organizer, 'upcoming_seminars', return_value=[{'id':'seminar-2'}]):
-            preview = self.api('email_preview', kind='initial', mail_event='next')
-        self.assertEqual(preview.status_code, 200, preview.json)
-        plan = preview.json
-        self.assertEqual(plan['event_id'], 'seminar-1')
-        self.assertEqual(len(plan['messages']), 1)
-        body = plan['messages'][0]['body']
-        self.assertIn('first D3 seminar', body)
-        self.assertIn('other seminars and the onsite', body)
-        self.assertIn('event=seminar-1#token=[personal-link]', body)
-        self.assertNotIn('A'*43, body)
-        self.assertEqual(self.api('email_preview', kind='initial', mail_event='onsite').status_code, 400)
-        batch = self.api('queue_mail', kind='initial', mail_event='next', version=plan['version']).json['batch_id']
-        sender = self.api('preview_queued', secret='operator-test').json['plans'][0]
-        row = sender['messages'][0]
-        self.assertEqual(sender['kind'], 'initial')
-        self.assertEqual(self.api('email_preview', kind='remind', mail_event='seminar-1').json['messages'], [])
-        claim = self.api('claim_mail', secret='operator-test', kind='initial', participant_id=row['id'],
-                         preview=row['preview'], message_id='<initial@example.org>', batch_id=batch)
-        self.assertTrue(claim.json['claimed'])
-        self.assertEqual(self.api('email_preview', kind='initial', mail_event='next').json['messages'], [])
-        self.assertEqual(self.api('email_preview', kind='remind', mail_event='seminar-1').json['messages'], [])
-        self.assertEqual(self.api('finish_mail', secret='operator-test', participant_id=row['id'], key=row['key'], message_id='<initial@example.org>').status_code, 200)
-        self.assertEqual(len(self.api('email_preview', kind='remind', mail_event='seminar-1').json['messages']), 1)
-        self.assertEqual(self.api('email_preview', kind='remind', mail_event='seminar-2').json['messages'], [])
-        proposal = dict(deadline='2026-10-08T17:00', options=[dict(id=s['id'], start=s['start'][:16]) for s in self.store.dashboard()['poll']['slots']])
-        proposal['options'][0]['start'] = '2026-11-02T14:00'
-        schedule = self.service.organizer.preview_schedule('seminar-1', proposal)
-        self.service.organizer.save_schedule('seminar-1', proposal, schedule['preview'], True)
-        self.assertEqual(self.api('email_preview', kind='initial', mail_event='next').json['messages'], [])
-        self.assertEqual(self.api('mail_batches').json['batches'][0]['counts']['sent'], 1)
+        self.assertEqual(self.api('queue_mail', version=preview['version']).status_code, 400)
 
 
 if __name__ == '__main__':

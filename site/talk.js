@@ -27,11 +27,39 @@ function updateAgendaLink() {
 // Uploaded scripts have an opaque origin, no network access and no access to the parent token.
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 
+const DEFAULT_AFFILIATION = 'University of Würzburg';
+const DEFAULT_SEMINAR_VENUE = 'SR 321, Sanderring 2, University of Würzburg';
+
 function formatTalkDate(iso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
   const date = new Date(iso + 'T12:00:00Z');
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('en-GB', {timeZone:'UTC', day:'numeric', month:'long', year:'numeric'}).format(date);
+  return new Intl.DateTimeFormat('en-GB', {timeZone:'UTC', weekday:'long', day:'numeric', month:'long', year:'numeric'}).format(date);
+}
+
+function formatTalkSchedule(meta) {
+  if (meta.start) {
+    const start = new Date(meta.start);
+    if (!Number.isNaN(start.getTime())) {
+      const zone = meta.timezone || 'Europe/Berlin';
+      const day = new Intl.DateTimeFormat('en-GB', {timeZone:zone, weekday:'long', day:'numeric', month:'long', year:'numeric'}).format(start);
+      const time = value => new Intl.DateTimeFormat('en-GB', {timeZone:zone, hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).format(new Date(value));
+      const end = meta.end ? new Date(meta.end) : null;
+      const clock = end && !Number.isNaN(end.getTime()) ? `${time(start)}–${time(end)}` : time(start);
+      return `${day}, ${clock}`;
+    }
+  }
+  return formatTalkDate(meta.date);
+}
+
+function formatTalkVenue(meta) {
+  const clean = value => {
+    const text = String(value || '').trim();
+    return !text || /location to be confirmed|test session/i.test(text) ? '' : text;
+  };
+  const place = clean(meta.room) || clean(meta.location);
+  if (!place) return meta.event_kind === 'onsite' ? DEFAULT_AFFILIATION : DEFAULT_SEMINAR_VENUE;
+  return /university of w[üu]rzburg|jmu/i.test(place) ? place : `${place}, ${DEFAULT_AFFILIATION}`;
 }
 
 function formatTiming(meta) {
@@ -49,8 +77,8 @@ function renderTalkHeader(meta, fallbackName) {
   byId('material-name').textContent = title;
 
   const dateEl = byId('talk-date');
-  dateEl.textContent = formatTalkDate(meta.date);
-  if (meta.date) dateEl.setAttribute('datetime', meta.date);
+  dateEl.textContent = formatTalkSchedule(meta);
+  if (meta.start || meta.date) dateEl.setAttribute('datetime', meta.start || meta.date);
   else dateEl.removeAttribute('datetime');
 
   const eventEl = byId('talk-event');
@@ -62,8 +90,18 @@ function renderTalkHeader(meta, fallbackName) {
   badge.textContent = isPublic ? 'Public' : 'Internal';
   badge.classList.toggle('is-public', isPublic);
 
+  const presenter = meta.name || (Array.isArray(meta.presenters) ? meta.presenters.join(' & ') : '');
+  byId('talk-presenter').textContent = presenter;
+  const affiliation = meta.affiliation || DEFAULT_AFFILIATION;
+  const affiliationEl = byId('talk-affiliation');
+  affiliationEl.textContent = presenter && affiliation ? ` (${affiliation})` : '';
+
   byId('talk-title').textContent = title;
-  byId('talk-presenter').textContent = meta.name || (Array.isArray(meta.presenters) ? meta.presenters.join(' & ') : '');
+
+  const locationEl = byId('talk-location');
+  const venue = formatTalkVenue(meta);
+  locationEl.textContent = venue;
+  locationEl.hidden = !venue;
 
   const timing = formatTiming(meta);
   const timingEl = byId('talk-timing');

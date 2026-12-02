@@ -9,8 +9,6 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import seminar
-import presentations
-import mail_templates
 from sqlalchemy import select
 from models import Invitation, User
 
@@ -94,12 +92,6 @@ class Organizer:
             records.append(dict({key:record[key] for key in ('id', 'name', 'email', 'poll', 'revision')},
                                 role=record.get('role', ''), token=token, deliveries=(previous or {}).get('deliveries', {})))
         return records
-
-    def save_delivery_records(self, event_id, records):
-        path = self.directory(event_id) / 'invitations.json'
-        previous = {r['id']:r for r in seminar.read_json(path)} if path.exists() else {}
-        previous.update({r['id']:r for r in records})
-        seminar.save_private(path, list(previous.values()))
 
     def preview_schedule(self, event_id, proposal):
         dashboard = self.stores[event_id].dashboard()
@@ -230,123 +222,175 @@ class Organizer:
                 events.append((min(s['start'] for s in remaining), entry))
         return [entry for _, entry in sorted(events, key=lambda item:datetime.fromisoformat(item[0]))]
 
-    def mail_event_id(self, event_id, kind):
-        if kind not in mail_templates.TEMPLATES:
-            raise ValueError('Choose a supported email type.')
-        if kind == 'initial':
-            if event_id not in {'next', 'seminar-1'}:
-                raise ValueError('Initial outreach is for the first seminar only.')
-            event_id = 'seminar-1'
-        if event_id == 'next':
-            upcoming = self.upcoming_seminars()
-            if not upcoming:
-                raise ValueError('There are no upcoming seminars.')
-            event_id = upcoming[0]['id']
-        seminar.event_config(self.config, event_id)
-        return event_id
-
-    def confirmed_calendars(self, event_id, kind):
-        if kind not in {'invite', 'confirm'} or not self.stores[event_id].dashboard()['state'].get('final_event'):
-            return []
-        config = seminar.event_config(self.config, event_id)
-        calendars = []
+    def active_events(self):
+        events = []
         for entry in self.config['events']:
-            # A confirmation/update concerns only the selected event.
-            if kind == 'confirm' and entry['id'] != event_id:
-                continue
-            if entry['id'] != event_id and not (config.get('kind') == entry.get('kind') == 'seminar'):
+            if entry['id'] not in self.stores:
                 continue
             dashboard = self.stores[entry['id']].dashboard()
+            if dashboard['state'].get('archived') or not dashboard['poll']:
+                continue
+            events.append((entry, seminar.event_config(self.config, entry['id']), dashboard))
+        return events
+
+    def programme_schedule_text(self):
+        lines = []
+        for _, config, dashboard in self.active_events():
+            name = config.get('name', config['title'])
+            poll, state = dashboard['poll'], dashboard['state']
+            if state.get('final_event'):
+                final = state['final_event']
+                timing = seminar.when(final, poll['timezone'], poll.get('daily_hours'))
+                room = ((state.get('programme') or {}).get('room') or final.get('location') or '').strip()
+                if room and not re.search(r'location to be confirmed|test session', room, re.IGNORECASE):
+                    lines.append(f'**{name}:** {timing} · {room}')
+                else:
+                    lines.append(f'**{name}:** {timing}')
+            elif state.get('availability_closed'):
+                lines.append(f'**{name}:** Date confirmation to follow')
+            else:
+                deadline = datetime.fromisoformat(poll['deadline']).astimezone(ZoneInfo(poll['timezone']))
+                lines.append(f'**{name}:** Availability open (reply by {deadline:%d %B %Y})')
+        return '\n'.join(lines)
+
+    def confirmed_calendars(self):
+        now = datetime.fromisoformat(seminar.now())
+        calendars = []
+        for entry, _, dashboard in self.active_events():
             state = dashboard['state']
-            if state.get('final_event') and not state.get('archived'):
-                calendars.append(dict(event_id=entry['id'], event=state['final_event'], finalized_at=state['finalized_at'],
-                                      participant_ids={person['id'] for person in dashboard['participants']}))
+            final = state.get('final_event')
+            if final and datetime.fromisoformat(final['end']) > now:
+                calendars.append(dict(
+                    event_id=entry['id'],
+                    event=final,
+                    finalized_at=state['finalized_at'],
+                    participant_ids={person['id'] for person in dashboard['participants']},
+                ))
         return calendars
 
-    def mail_queue(self, event_id, kind):
+    def provisional_calendar_example(self):
+        active = self.active_events()
+        if not active:
+            return []
+        entry, config, dashboard = active[0]
+        poll = dashboard['poll']
+        return [dict(
+            event_id=entry['id'],
+            event=seminar.event_data(config, poll['slots'][0]),
+            finalized_at=seminar.now(),
+            participant_ids=set(),
+        )]
+
+    def mail_deliveries(self):
+        path = self.private / 'mail_deliveries.json'
+        return seminar.read_json(path) if path.exists() else {}
+
+    def save_mail_deliveries(self, deliveries):
+        seminar.save_private(self.private / 'mail_deliveries.json', deliveries)
+
+    def mail_queue(self):
         from email_queue import draft
-        from mail_templates import sender_display_name
-        event_id = self.mail_event_id(event_id, kind)
-        config = seminar.event_config(self.config, event_id)
+        active = self.active_events()
+        if not active:
+            raise ValueError('There are no active events for emails.')
         local = seminar.read_json(self.private / 'settings.json')
-        sender_name = sender_display_name(kind, local['sender_name'])
-        invitations = self.records(event_id)
-        if config['test_mode'] and any(r['email'] != local['test_recipient'] for r in invitations):
-            raise ValueError('Test mode allows only your test address. No email was sent.')
-        dashboard = self.stores[event_id].dashboard()
-        if dashboard['state'].get('archived'):
-            raise ValueError('This event is archived. Choose an active event for emails.')
-        config.update(dashboard['poll'] or {})
-        responses = {p['id']:p for p in dashboard['participants']}
-        later = []
-        planned, registered = set(), {}
-        if kind == 'present':
-            upcoming = self.upcoming_seminars()
-            index = next((i for i,e in enumerate(upcoming) if e['id'] == event_id), None)
-            later = upcoming[index+1:] if index is not None else []
-            for entry in [{'id':event_id}, *later]:
-                store = self.stores[entry['id']]
-                with store.session() as session:
-                    for person in store.records(session):
-                        if not person['active']:
-                            continue
-                        registered.setdefault(person['email'], set()).add(entry['id'])
-                        if presentations.contribution(session, person['id']).get('title'):
-                            planned.add(person['email'])
-        saved = draft(self, event_id, kind)
+        sender_name = local['sender_name']
+        people = {}
+        for entry, config, dashboard in active:
+            invitations = self.records(entry['id'])
+            if config['test_mode'] and any(r['email'] != local['test_recipient'] for r in invitations):
+                raise ValueError('Test mode allows only your test address. No email was sent.')
+            responses = {p['id']: p for p in dashboard['participants']}
+            open_poll = not dashboard['state'].get('final_event') and not dashboard['state'].get('availability_closed')
+            for invite in invitations:
+                person = people.setdefault(invite['id'], dict(
+                    id=invite['id'],
+                    name=invite['name'],
+                    email=invite['email'],
+                    token=invite['token'],
+                    roles=set(),
+                    unanswered=False,
+                ))
+                if invite.get('role'):
+                    person['roles'].add(invite['role'])
+                if open_poll and not responses.get(invite['id'], {}).get('complete'):
+                    person['unanswered'] = True
+        saved = draft(self)
         audience = saved['audience']
+        include_calendar = bool(saved.get('include_calendar'))
         excluded = set(saved.get('excluded_participant_ids', []))
-        template = {key:saved[key] for key in ('subject', 'body')}
-        calendars = self.confirmed_calendars(event_id, kind)
+        template = {key: saved[key] for key in ('subject', 'body')}
+        schedule_text = self.programme_schedule_text()
+        calendars = self.confirmed_calendars() if include_calendar else []
+        deliveries = self.mail_deliveries()
+        content_key = 'mail:' + seminar.event_revision(dict(
+            subject=template['subject'],
+            body=template['body'],
+            include_calendar=include_calendar,
+            calendar_ids=[(c['event_id'], c['finalized_at']) for c in calendars],
+        ))[:24]
         messages = []
-        for invite in invitations:
-            if invite['id'] in excluded:
+        for person in sorted(people.values(), key=lambda item: (item['name'].casefold(), item['id'])):
+            if person['id'] in excluded:
                 continue
-            if audience == 'professors' and responses.get(invite['id'], {}).get('role') != 'professor':
+            if audience == 'professors' and 'professor' not in person['roles']:
                 continue
-            key = seminar.eligible(invite, responses.get(invite['id']), kind, dashboard['state'])
-            if not key or kind == 'present' and invite['email'] in planned:
+            if audience == 'students' and 'student' not in person['roles']:
                 continue
-            alternatives = [e for e in later if e['id'] in registered.get(invite['email'], set())]
-            row = dict(id=invite['id'], key=key, name=invite['name'],
-                       **seminar.message_content(config, local, invite, kind, dashboard['state'], alternatives, template,
-                           [meeting for meeting in calendars if invite['id'] in meeting['participant_ids']]))
-            row['preview'] = seminar.event_revision(dict(message=row, sender=local['sender_email'], sender_name=sender_name, audience=audience))
+            if audience == 'unanswered' and not person['unanswered']:
+                continue
+            if content_key in deliveries.get(person['id'], {}):
+                continue
+            person_calendars = [c for c in calendars if person['id'] in c['participant_ids']]
+            row = dict(
+                id=person['id'],
+                key=content_key,
+                name=person['name'],
+                **seminar.message_content(
+                    self.config, local, person, draft=template,
+                    schedule_text=schedule_text, calendar_events=person_calendars),
+            )
+            row['preview'] = seminar.event_revision(dict(
+                message=row, sender=local['sender_email'], sender_name=sender_name,
+                audience=audience, include_calendar=include_calendar))
             messages.append(row)
-        return dict(event_id=event_id, event_name=config.get('name', config['title']), kind=kind, messages=messages,
-                    audience=audience, sender=local['sender_email'], sender_name=sender_name)
+        return dict(
+            messages=messages,
+            audience=audience,
+            include_calendar=include_calendar,
+            sender=local['sender_email'],
+            sender_name=sender_name,
+        )
 
-    def preview_mail(self, event_id, kind):
+    def preview_mail(self):
         with self.lock():
-            return self.mail_queue(event_id, kind)
+            return self.mail_queue()
 
-    def claim_mail(self, event_id, kind, participant_id, preview, message_id, batch_id=None):
+    def claim_mail(self, participant_id, preview, message_id, batch_id=None):
         if not isinstance(message_id, str) or not re.fullmatch(r'<[^<>\s]{1,250}>', message_id):
             raise ValueError('Invalid message identifier.')
         with self.lock():
             if batch_id is not None:
                 from email_queue import approved
-                if not approved(self, batch_id, event_id, kind, participant_id, preview):
+                if not approved(self, batch_id, participant_id, preview):
                     return dict(claimed=False)
-            queue = self.mail_queue(event_id, kind)
+            queue = self.mail_queue()
             row = next((m for m in queue['messages'] if m['id'] == participant_id), None)
             if not row:
                 return dict(claimed=False)
             if row['preview'] != preview:
                 raise ValueError('The email details changed. Preview the emails again before sending.')
-            records = self.records(event_id)
-            invite = next(r for r in records if r['id'] == participant_id)
-            invite['deliveries'][row['key']] = dict(status='attempted', at=seminar.now(), message_id=message_id)
-            self.save_delivery_records(event_id, records)
+            deliveries = self.mail_deliveries()
+            deliveries.setdefault(participant_id, {})[row['key']] = dict(
+                status='attempted', at=seminar.now(), message_id=message_id)
+            self.save_mail_deliveries(deliveries)
             return dict(claimed=True)
 
-    def finish_mail(self, event_id, participant_id, key, message_id):
+    def finish_mail(self, participant_id, key, message_id):
         with self.lock():
-            # A user may be removed while SMTP is in flight; retain the delivery receipt.
-            records = seminar.read_json(self.directory(event_id) / 'invitations.json')
-            invite = next((r for r in records if r['id'] == participant_id), None)
-            delivery = invite.get('deliveries', {}).get(key) if invite else None
+            deliveries = self.mail_deliveries()
+            delivery = deliveries.get(participant_id, {}).get(key)
             if not delivery or delivery.get('message_id') != message_id:
                 raise ValueError('This email attempt does not match the delivery record.')
             delivery.update(status='sent', sent_at=seminar.now())
-            self.save_delivery_records(event_id, records)
+            self.save_mail_deliveries(deliveries)

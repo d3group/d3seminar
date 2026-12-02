@@ -334,25 +334,23 @@ try {
       await page.getByRole('button', {name:'Finalize this time', exact:true}).click();
       await page.locator('#admin-notice').filter({hasText:'Time finalized.'}).waitFor();
     }
-    await page.getByRole('button', {name:'Email', exact:true}).click();
-    await page.locator('#mail-kind').selectOption('confirm');
-    const previewResponse = page.waitForResponse(response => response.url().endsWith('/api/admin') && response.request().postDataJSON().action === 'email_preview');
-    await page.getByRole('button', {name:'Preview recipients and emails', exact:true}).click();
-    const result = await (await previewResponse).json();
-    assert.equal(result.ok, true, result.error);
-    await page.locator('#mail-review').waitFor();
-    assert.equal(result.event_id, eventId);
-    assert.equal(result.messages.length, eventId === 'onsite' ? 1 : 0);
-    const commands = await page.locator('.mail-steps dd code').allTextContents();
-    const confirmation = commands.find(command => command.includes(' confirm')).trim().split(/\s+/);
-    assert.deepEqual(confirmation.slice(0, 3), ['python3', 'scripts/mailer.py', 'confirm']);
-    assert.equal(confirmation[confirmation.indexOf('--event') + 1], result.event_id);
-    assert.equal(confirmation.includes('--send'), false);
-    for (const command of commands.filter(command => !command.includes(' confirm'))) {
-      assert.equal(command.includes('--event'), false);
-    }
-    await page.getByRole('button', {name:'Events', exact:true}).click();
   }
+  await page.getByRole('button', {name:'Email', exact:true}).click();
+  await page.locator('#mail-draft-form').waitFor();
+  assert.equal(await page.locator('#mail-kind, #mail-event').count(), 0);
+  await page.locator('#mail-calendar').check();
+  await page.getByRole('button', {name:'Save draft', exact:true}).click();
+  await page.locator('#draft-notice').filter({hasText:'Draft saved.'}).waitFor();
+  const previewResponse = page.waitForResponse(response => response.url().endsWith('/api/admin') && response.request().postDataJSON().action === 'email_preview');
+  await page.getByRole('button', {name:'Preview recipients and emails', exact:true}).click();
+  const result = await (await previewResponse).json();
+  assert.equal(result.ok, true, result.error);
+  await page.locator('#mail-review').waitFor();
+  assert.equal(result.messages.length, 1);
+  assert.equal(result.messages[0].attachments.length, 2);
+  const commands = await page.locator('.mail-steps dd code').allTextContents();
+  assert.deepEqual(commands, ['python3 scripts/mailer.py queued', 'python3 scripts/mailer.py draft']);
+  await page.getByRole('button', {name:'Events', exact:true}).click();
   await visitor.goto(details.base + '?event=onsite');
   await visitor.locator('[data-event="onsite"] .date-confirmed').first().waitFor();
   assert.equal(await visitor.locator('[data-event="onsite"] .event-reply-deadline').isVisible(), false);

@@ -11,9 +11,8 @@ if (token) {
 }
 let dashboard, schedulePreview, mailPreview, roster, editingUser, editingVersion, programmeConfig;
 let userBusy = false;
-let mailDraft, draftRequest = 0, draftSaving = false, draftTarget = 'draft-body';
+let mailDraft, draftBuffer, draftRequest = 0, draftSaving = false, draftTarget = 'draft-body';
 let exampleTimer, exampleRequest = 0;
-const draftBuffers = new Map();
 const names = {available:'Available', unavailable:'Unavailable'};
 function notice(text, error = false) {
   $('admin-notice').textContent = text; $('admin-notice').hidden = !text; $('admin-notice').classList.toggle('error', error);
@@ -36,8 +35,6 @@ async function choose(slot, button) {
   try {
     await api('finalize', {slot_id:slot.id, snapshot:dashboard.snapshot, organizer_confirmed:!slot.ready});
     await refresh();
-    $('mail-kind').value = 'confirm';
-    updateMailKind();
     notice('Time finalized. Send the calendar invitation with the local email service. No email has been sent yet.');
   } catch (error) { notice(error.message, true); button.disabled = false; }
 }
@@ -170,19 +167,12 @@ $('programme-form').addEventListener('submit', async event => {
   } catch (error) { notice(error.message, true); }
   finally { button.disabled = false; }
 });
-function updateMailKind() {
-  const kind = $('mail-kind').value;
-  $('mail-event').disabled = kind === 'initial';
-  $('mail-event').value = kind === 'initial' ? 'seminar-1' : kind === 'confirm' ? eventId : 'next';
-  $('mail-kind-help').hidden = kind !== 'initial';
-  clearMailPreview(); mailNotice('');
-  if (!$('panel-email').hidden) loadMailDraft();
-}
-$('mail-kind').addEventListener('change', updateMailKind);
-$('mail-event').addEventListener('change', () => { mailNotice(''); loadMailDraft(); });
-
 function draftChanged(draft = mailDraft) {
-  return draft && (draft.subject !== draft.saved.subject || draft.body !== draft.saved.body || draft.audience !== draft.saved.audience);
+  return Boolean(draft && (
+    draft.subject !== draft.saved.subject
+    || draft.body !== draft.saved.body
+    || draft.audience !== draft.saved.audience
+    || draft.include_calendar !== draft.saved.include_calendar));
 }
 function draftNotice(message, error = false) {
   $('draft-notice').textContent = message; $('draft-notice').hidden = !message; $('draft-notice').classList.toggle('error', error);
@@ -196,13 +186,13 @@ function updateEmailExample(delay = 300) {
   const pending = ++exampleRequest, entry = mailDraft;
   $('draft-example').hidden = !entry;
   if (!entry) { $('draft-example-message').hidden = true; return; }
-  const {kind, event_id:mailEvent} = entry.saved, {subject, body} = entry;
+  const {subject, body, include_calendar} = entry;
   $('draft-example').setAttribute('aria-busy', 'true');
   $('draft-example-status').textContent = 'Updating preview…';
   $('draft-example-status').classList.remove('error');
   exampleTimer = setTimeout(async () => {
     try {
-      const example = await api('email_example', {kind, mail_event:mailEvent, subject, body});
+      const example = await api('email_example', {subject, body, include_calendar});
       if (pending !== exampleRequest) return;
       $('draft-example-subject').textContent = example.subject;
       $('draft-example-from').textContent = `${example.sender_name} <${example.sender}>`;
@@ -216,7 +206,7 @@ function updateEmailExample(delay = 300) {
       $('draft-example-attachments').textContent = `${example.attachments.length} separate calendar invitation${example.attachments.length === 1 ? '' : 's'} will follow this email.`;
       $('draft-example-message').hidden = false;
       $('draft-example-status').textContent = example.provisional
-        ? 'Example uses the first candidate date. The event is not yet confirmed.'
+        ? 'Example uses the first candidate date. No upcoming event is confirmed yet.'
         : 'Preview of your current wording. Nothing has been sent.';
     } catch (error) {
       if (pending !== exampleRequest) return;
@@ -230,10 +220,24 @@ function updateEmailExample(delay = 300) {
 }
 function renderDraft(entry) {
   mailDraft = entry;
-  $('draft-heading').textContent = `Draft · ${entry.saved.event_name}`;
+  $('draft-heading').textContent = 'Programme email draft';
   $('draft-subject').value = entry.subject; $('draft-body').value = entry.body;
   $('mail-audience').value = entry.audience;
-  $('draft-required').textContent = 'Keep these details in the message: ' + entry.saved.required_fields.map(name => '{' + name + '}').join(', ') + '.';
+  $('mail-calendar').checked = Boolean(entry.include_calendar);
+  $('draft-required').textContent = 'Include at least one personal link: ' + entry.saved.link_fields.map(name => '{' + name + '}').join(', ') + '.';
+  $('draft-presets').replaceChildren();
+  for (const preset of entry.saved.presets || []) {
+    const button = element('button', preset.label); button.type = 'button';
+    button.addEventListener('click', () => {
+      $('draft-subject').value = preset.subject;
+      $('draft-body').value = preset.body;
+      $('mail-audience').value = preset.audience;
+      $('mail-calendar').checked = Boolean(preset.include_calendar);
+      editDraft();
+      draftNotice(`Loaded “${preset.label}” template. Edit as needed and save the draft to use it.`);
+    });
+    $('draft-presets').append(button);
+  }
   $('draft-fields').replaceChildren();
   for (const [name, label] of Object.entries(entry.saved.fields)) {
     const button = element('button', label); button.type = 'button'; button.title = '{' + name + '}';
@@ -257,6 +261,7 @@ function editDraft() {
   if (!mailDraft) return;
   mailDraft.subject = $('draft-subject').value; mailDraft.body = $('draft-body').value;
   mailDraft.audience = $('mail-audience').value;
+  mailDraft.include_calendar = $('mail-calendar').checked;
   clearMailPreview(); updateDraftButtons();
   updateEmailExample();
   draftNotice(draftChanged() ? 'Unsaved changes. Save the draft before previewing recipients.' : 'Saved wording restored.');
@@ -266,19 +271,19 @@ for (const id of ['draft-subject', 'draft-body']) {
   $(id).addEventListener('input', editDraft);
 }
 $('mail-audience').addEventListener('change', editDraft);
+$('mail-calendar').addEventListener('change', editDraft);
 async function loadMailDraft(reload = false) {
   if (draftSaving) return;
-  const kind = $('mail-kind').value, mailEvent = $('mail-event').value, key = kind + ':' + mailEvent;
-  const pending = ++draftRequest, buffer = draftBuffers.get(key);
+  const pending = ++draftRequest;
   clearMailPreview(); mailDraft = null; updateDraftButtons(); $('mail-draft-form').hidden = true;
   updateEmailExample();
-  if (!reload && draftChanged(buffer)) { renderDraft(buffer); return; }
+  if (!reload && draftChanged(draftBuffer)) { renderDraft(draftBuffer); return; }
   draftNotice('Loading draft…');
   try {
-    const saved = await api('email_draft', {kind, mail_event:mailEvent});
+    const saved = await api('email_draft');
     if (pending !== draftRequest) return;
-    const entry = {saved, subject:saved.subject, body:saved.body, audience:saved.audience};
-    draftBuffers.set(key, entry); renderDraft(entry);
+    draftBuffer = {saved, subject:saved.subject, body:saved.body, audience:saved.audience, include_calendar:Boolean(saved.include_calendar)};
+    renderDraft(draftBuffer);
   } catch (error) { if (pending === draftRequest) draftNotice(error.message, true); }
 }
 $('reload-draft').addEventListener('click', () => {
@@ -295,37 +300,37 @@ $('mail-draft-form').addEventListener('submit', async event => {
   if (!mailDraft || draftSaving) return;
   const entry = mailDraft;
   draftSaving = true; updateDraftButtons();
-  $('mail-kind').disabled = true; $('mail-event').disabled = true; $('reload-draft').disabled = true;
+  $('reload-draft').disabled = true;
   $('mail-draft-form').querySelectorAll('input, textarea, select, button').forEach(control => { control.disabled = true; });
   try {
-    entry.saved = await api('save_email_draft', {kind:entry.saved.kind, mail_event:entry.saved.event_id,
-      subject:entry.subject, body:entry.body, audience:entry.audience, version:entry.saved.version});
+    entry.saved = await api('save_email_draft', {
+      subject:entry.subject, body:entry.body, audience:entry.audience,
+      include_calendar:entry.include_calendar, version:entry.saved.version});
     clearMailPreview();
     draftNotice('Draft saved. Preview recipients and emails, then queue them when ready. Nothing has been sent.');
     await refreshMail();
   } catch (error) { draftNotice(error.message, true); }
   finally {
     draftSaving = false;
-    $('mail-kind').disabled = false; $('mail-event').disabled = $('mail-kind').value === 'initial'; $('reload-draft').disabled = false;
+    $('reload-draft').disabled = false;
     $('mail-draft-form').querySelectorAll('input, textarea, select, button').forEach(control => { control.disabled = false; });
     updateDraftButtons();
   }
 });
 window.addEventListener('beforeunload', event => {
-  if ([...draftBuffers.values()].some(draft => draftChanged(draft))) { event.preventDefault(); event.returnValue = ''; }
+  if (draftChanged(draftBuffer)) { event.preventDefault(); event.returnValue = ''; }
 });
-$('mail-preview-form').addEventListener('submit', async event => {
-  event.preventDefault();
+$('preview-emails').addEventListener('click', async () => {
   if (!mailDraft || draftChanged() || draftSaving) return;
   const button = $('preview-emails'); button.disabled = true; clearMailPreview();
-  const entry = mailDraft, {kind, event_id:mailEvent, version} = entry.saved;
+  const entry = mailDraft, {version} = entry.saved;
   try {
-    const preview = await api('email_preview', {kind, mail_event:mailEvent, draft_version:version});
+    const preview = await api('email_preview', {draft_version:version});
     if (entry !== mailDraft || version !== mailDraft.saved.version || draftChanged()) return;
     mailPreview = preview;
     const emailCount = preview.messages.reduce((total, mail) => total + 1 + mail.attachments.length, 0);
     const calendarsNote = emailCount > preview.messages.length ? ' including separate calendar invitations' : '';
-    $('mail-count').textContent = `${preview.event_name} · ${mailAudiences[preview.audience]}: ${preview.messages.length} recipients · ${emailCount} emails${calendarsNote} · from ${preview.sender}`;
+    $('mail-count').textContent = `${mailAudiences[preview.audience]}: ${preview.messages.length} recipients · ${emailCount} emails${calendarsNote} · from ${preview.sender}`;
     $('mail-messages').replaceChildren();
     preview.messages.forEach((mail, index) => {
       const details = element('details', '', 'mail-message'); details.open = index === 0;
@@ -334,7 +339,7 @@ $('mail-preview-form').addEventListener('submit', async event => {
     });
     $('mail-review').hidden = false;
     $('queue-mail').disabled = !preview.messages.length;
-    mailNotice(preview.messages.length ? 'Personal links are hidden in this preview. Queue these emails, then send with the local email service.' : 'No eligible messages for this email type. Previous deliveries and current responses have been checked.');
+    mailNotice(preview.messages.length ? 'Personal links are hidden in this preview. Queue these emails, then send with the local email service.' : 'No eligible messages for this draft and audience. Previous deliveries and current responses have been checked.');
   } catch (error) { mailNotice(error.message, true); }
   finally { updateDraftButtons(); }
 });
@@ -342,13 +347,12 @@ $('queue-mail').addEventListener('click', async () => {
   if (!mailPreview) return;
   $('queue-mail').disabled = true;
   try {
-    await api('queue_mail', {kind:mailPreview.kind, mail_event:mailPreview.event_id, version:mailPreview.version});
+    await api('queue_mail', {version:mailPreview.version});
     clearMailPreview();
     await refreshMail(); mailNotice('Emails queued. Nothing has been sent. Run the local sender when you are ready.');
   } catch (error) { mailNotice(error.message, true); $('queue-mail').disabled = false; }
 });
-const mailKinds = {initial:'Initial outreach', invite:'Timing invitation', remind:'Availability reminder', present:'Talk proposal nudge', confirm:'Final confirmation'};
-const mailAudiences = {all:'Everyone', professors:'Professors only'};
+const mailAudiences = {all:'Everyone', unanswered:'Unanswered availability', professors:'Professors only', students:'PhD students only'};
 const deliveryNames = {ready:'Ready for local sender', sent:'Sent', attempted:'Attempted · check delivery', skipped:'No longer eligible', review:'Changed · preview again', cancelled:'Cancelled'};
 async function refreshMail() {
   const result = await api('mail_batches');
@@ -356,7 +360,8 @@ async function refreshMail() {
   if (!result.batches.length) $('mail-batches').append(element('p', 'No emails queued yet.', 'admin-help'));
   for (const batch of result.batches) {
     const card = element('details', '', 'mail-message');
-    card.append(element('summary', `${batch.event_name} · ${mailKinds[batch.kind]} · ${mailAudiences[batch.audience]} · ${batch.recipients.length} recipients`));
+    const calendarTag = batch.include_calendar ? ' · with calendar' : '';
+    card.append(element('summary', `${batch.subject} · ${mailAudiences[batch.audience] || batch.audience}${calendarTag} · ${batch.recipients.length} recipients`));
     card.append(element('p', Object.entries(batch.counts).map(([key, count]) => `${count} ${deliveryNames[key]}`).join(' · '), 'admin-help'));
     if (batch.error) card.append(element('p', batch.error, 'notice error'));
     const list = document.createElement('ul');
@@ -385,7 +390,10 @@ function renderUsers() {
   $('users-count').textContent = `${active.length} users · ${active.filter(person => person.is_organizer).length} organizers`;
   for (const person of roster.users.filter(person => !person.is_archived || $('show-removed').checked)) {
     const row = document.createElement('tr'), name = element('th', person.name); name.scope = 'row';
-    name.append(element('small', person.email || 'Email to follow')); row.append(name, element('td', person.role));
+    name.append(element('small', person.email || 'Email to follow'));
+    const roleCell = element('td', person.role);
+    if (person.department) roleCell.append(element('small', person.department));
+    row.append(name, roleCell);
     row.append(element('td', person.is_archived ? 'Removed' : person.is_organizer ? 'Organizer' : person.events.length ? 'Participant' : 'Draft'));
     row.append(element('td', person.events.map(id => programmeConfig.events.find(event => event.id === id)?.name || id).join(', ') || '—'));
     const actions = document.createElement('td'), edit = element('button', person.is_archived ? 'Restore user' : 'Edit user', 'text-button'); edit.type = 'button';
@@ -399,7 +407,7 @@ function openUser(person = null) {
   editingUser = person; editingVersion = roster.version;
   $('user-form-heading').textContent = person ? `${person.is_archived ? 'Restore' : 'Edit'} ${person.name}` : 'Add user';
   $('user-name').value = person?.name || ''; $('user-email').value = person?.email || '';
-  $('user-role').value = person?.role || 'PhD'; $('user-organizer').checked = Boolean(person?.is_organizer);
+  $('user-role').value = person?.role || 'PhD'; $('user-department').value = person?.department || ''; $('user-organizer').checked = Boolean(person?.is_organizer);
   $('user-events').querySelectorAll('input').forEach(input => { input.checked = Boolean(person?.events.includes(input.value)); });
   $('remove-user').hidden = !person || person.is_archived;
   $('user-form').hidden = false; userNotice(''); $('user-name').focus();
@@ -423,13 +431,13 @@ $('user-form').addEventListener('submit', event => {
   event.preventDefault();
   if (userBusy) return;
   saveUser({...(editingUser ? {id:editingUser.id} : {}), name:$('user-name').value, email:$('user-email').value,
-    role:$('user-role').value, is_organizer:$('user-organizer').checked, is_archived:false,
+    role:$('user-role').value, department:$('user-department').value, is_organizer:$('user-organizer').checked, is_archived:false,
     events:[...new Set([...$('user-events').querySelectorAll('input:checked')].map(input => input.value).concat(
       (editingUser?.events || []).filter(id => programmeConfig.archived_events?.some(event => event.id === id))))]});
 });
 $('remove-user').addEventListener('click', () => {
   if (userBusy || !editingUser || !confirm(`Remove ${editingUser.name}? Their invitation links will stop working. Saved responses and talks will be retained.`)) return;
-  const user = Object.fromEntries(['id', 'name', 'email', 'role', 'is_organizer', 'events'].map(key => [key, editingUser[key]]));
+  const user = Object.fromEntries(['id', 'name', 'email', 'role', 'department', 'is_organizer', 'events'].map(key => [key, editingUser[key]]));
   saveUser({...user, is_archived:true});
 });
 $('add-user').addEventListener('click', () => openUser());
@@ -460,10 +468,6 @@ async function start() {
   programmeConfig = config;
   eventId = activeEventId(config, eventId);
   if (token) $('back-to-agenda').href = 'agenda.html?' + new URLSearchParams({event:eventId}) + '#' + new URLSearchParams({token});
-  if (!config.events.some(event => event.id === 'seminar-1')) {
-    $('mail-kind').querySelector('option[value="initial"]').disabled = true;
-    if ($('mail-kind').value === 'initial') $('mail-kind').value = 'invite';
-  }
   if (config.service_status !== 'ready') throw new Error(serviceNotice(config));
   const selected = config.events.find(event => event.id === eventId);
   if (!selected) throw new Error('Unknown event. Reopen the organizer dashboard.');
@@ -475,12 +479,9 @@ async function start() {
     link.href = 'admin.html?' + new URLSearchParams({event:event.id}) + '#' + new URLSearchParams(secret ? {key:secret} : {token});
     if (event.id === eventId) link.setAttribute('aria-current', 'page');
     $('event-tabs').append(link);
-    const option = element('option', event.name); option.value = event.id; $('mail-event').append(option);
     const label = element('label', '', 'consent'), checkbox = document.createElement('input');
     checkbox.type = 'checkbox'; checkbox.value = event.id; label.append(checkbox, document.createTextNode(event.name)); $('user-events').append(label);
   }
-  $('confirm-command').textContent = `python3 scripts/mailer.py confirm --event ${eventId}`;
-  updateMailKind();
   await refresh();
   updateOrganizerNavigation(token, eventId);
   $('admin-panels').hidden = false;

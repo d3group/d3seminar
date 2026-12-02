@@ -101,7 +101,7 @@ class SeminarTests(unittest.TestCase):
 
     def test_personal_mail_contains_fragment_link_and_no_backend_secret(self):
         local = seminar.settings()
-        mail = seminar.message_content(CONFIG, local, self.invites()[0], 'invite')
+        mail = seminar.message_content(CONFIG, local, self.invites()[0])
         self.assertEqual(mail['to'], ADDRESS)
         self.assertTrue(mail['subject'].startswith('[TEST]'))
         plain = mail['body']
@@ -111,10 +111,13 @@ class SeminarTests(unittest.TestCase):
         html_body = mail['html']
         self.assertIn('<p ', html_body)
         self.assertIn('<br>', html_body)
-        self.assertIn('>Open your personal invitation</a>', html_body)
+        self.assertIn('>View all events</a>', html_body)
+        self.assertIn('>Add your presentation</a>', html_body)
 
     def test_confirmation_has_calendar_attachment(self):
-        mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0], 'confirm', {'final_event':seminar.event_data(CONFIG, CONFIG['slots'][0])})
+        event = seminar.event_data(CONFIG, CONFIG['slots'][0])
+        mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0],
+                                       calendar_events=[dict(event_id='seminar-1', event=event)])
         attachments = mail['attachments']
         self.assertEqual(attachments[0]['name'], 'd3-seminar.ics')
         self.assertIn(b'STATUS:CONFIRMED', attachments[0]['content'].encode())
@@ -128,26 +131,27 @@ class SeminarTests(unittest.TestCase):
     def test_single_meeting_description_contains_personalized_draft(self):
         config = dict(CONFIG, test_mode=False)
         event = dict(seminar.event_data(config, config['slots'][0]), location='Room 123', calendar_rsvp=False)
-        draft = dict(subject='Updated seminar', body='Hello {first_name},\n\nUpdated timing:\n{schedule}\n{location}\n\n{presentation_link}\n\n{invitation_link}\n\nBest,\nOrganizers')
+        draft = dict(subject='Updated seminar', body='Hello {first_name},\n\nUpdated timing:\n{schedule}\n\n{presentation_link}\n\n{programme_link}\n\nBest,\nOrganizers')
         invite = self.invites()[0]
-        mail = seminar.message_content(config, seminar.settings(), invite, 'confirm', {'final_event':event}, draft=draft)
+        mail = seminar.message_content(config, seminar.settings(), invite, draft=draft,
+                                       schedule_text='Friday, 09 October 2026 · Room 123',
+                                       calendar_events=[dict(event_id='seminar-1', event=event)])
         calendar = mail['attachments'][0]['content'].replace('\r\n ', '')
         self.assertIn('DESCRIPTION:Hello Organizer\\,\\n\\nUpdated timing:', calendar)
         self.assertIn('Room 123', calendar)
         self.assertIn('RSVP=FALSE', calendar)
-        self.assertIn('agenda.html?present=seminar-1#token=' + invite['token'], calendar)
-        self.assertIn('event.html?event=seminar-1#token=' + invite['token'], calendar)
-        for field in ('first_name', 'schedule', 'location', 'presentation_link', 'invitation_link'):
+        self.assertIn('agenda.html#token=' + invite['token'], calendar)
+        for field in ('first_name', 'schedule', 'presentation_link', 'programme_link'):
             self.assertNotIn('{' + field + '}', calendar)
 
     def test_email_bold_formatting_keeps_html_escaped_and_plain_text_readable(self):
-        draft = dict(subject='Test', body='Please respond by **{deadline}**.\n\n**<script>alert(1)</script>**\n{invitation_link}')
-        mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0], 'invite', draft=draft)
-        self.assertRegex(mail['html'], r'<strong>[^<]*Europe/Berlin[^<]*</strong>')
+        draft = dict(subject='Test', body='Semester **{semester}**.\n\n**<script>alert(1)</script>**\n{programme_link}')
+        mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0], draft=draft)
+        self.assertIn('<strong>Winter semester 2026/27</strong>', mail['html'])
         self.assertIn('<strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong>', mail['html'])
         self.assertNotIn('<script>', mail['html'])
         self.assertNotIn('**', mail['body'])
-        self.assertIn('>Open your personal invitation</a>', mail['html'])
+        self.assertIn('>View all events</a>', mail['html'])
 
     def test_calendar_update_can_disable_rsvp_without_changing_meeting_identity(self):
         event = seminar.event_data(CONFIG, CONFIG['slots'][0])
@@ -169,7 +173,8 @@ class SeminarTests(unittest.TestCase):
         buffered = dict(event, calendar_buffer_minutes=15, calendar_sequence=1, calendar_updated_at='2026-11-03T16:00:00+00:00')
         original = seminar.calendar_bytes(event).decode()
         download = seminar.calendar_bytes(buffered).decode()
-        mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0], 'confirm', {'final_event':buffered})
+        mail = seminar.message_content(CONFIG, seminar.settings(), self.invites()[0],
+                                       calendar_events=[dict(event_id='seminar-1', event=buffered)])
         request = mail['attachments'][0]
         self.assertEqual(request['calendar_buffer_minutes'], 15)
         for content in (download, request['content']):
@@ -179,61 +184,6 @@ class SeminarTests(unittest.TestCase):
         self.assertIn('SEQUENCE:1', request['content'])
         self.assertIn('DTSTAMP:20261103T160000Z', request['content'])
         self.assertEqual(buffered['end'], event['end'])
-
-    def test_timing_emails_use_the_saved_deadline_in_event_local_time(self):
-        invite = self.invites()[0]
-        for instant, expected in [('2026-10-16T15:00:00+00:00', 'Friday, 16 October 2026 at 17:00'),
-                                  ('2026-11-10T16:00:00+00:00', 'Tuesday, 10 November 2026 at 17:00')]:
-            invite['poll']['deadline'] = instant
-            for kind in ('initial', 'invite', 'remind'):
-                mail = seminar.message_content(CONFIG, seminar.settings(), invite, kind)
-                notice = 'Please set your preferences by ' + expected + ' (Europe/Berlin).'
-                self.assertIn(notice, mail['body'])
-                self.assertIn(notice, mail['html'])
-
-    def test_timing_emails_and_student_presentation_nudges_are_separate(self):
-        for role in ('student', 'professor', ''):
-            invite = dict(self.invites()[0], role=role)
-            for kind in ('invite', 'remind', 'confirm'):
-                mail = seminar.message_content(CONFIG, seminar.settings(), invite, kind,
-                    {'final_event':seminar.event_data(CONFIG, CONFIG['slots'][0])})
-                self.assertNotIn('agenda.html?present=', mail['body'])
-            if role != 'student':
-                with self.assertRaises(ValueError):
-                    seminar.message_content(CONFIG, seminar.settings(), invite, 'present')
-            else:
-                mail = seminar.message_content(CONFIG, seminar.settings(), invite, 'present', later=[dict(id='seminar-2', name='Seminar 2')])
-                plain = mail['body']
-                self.assertIn('agenda.html?present=seminar-1#token=', plain)
-                self.assertIn('provisional title', plain)
-                self.assertIn('Reserve Seminar 2</a>', mail['html'])
-
-    def test_reminder_and_confirmation_target_correct_states(self):
-        invite = self.invites()[0]
-        self.assertFalse(seminar.eligible(invite, self.remote(invite), 'remind'))
-        invite['deliveries']['invite:' + invite['revision']] = {'status': 'sent'}
-        self.assertEqual(seminar.eligible(invite, self.remote(invite), 'remind'), 'remind:' + invite['revision'])
-        self.assertFalse(seminar.eligible(invite, self.remote(invite, 'confirmed'), 'remind'))
-        self.assertFalse(seminar.eligible(invite, self.remote(invite), 'confirm'))
-        state = dict(final_event=seminar.event_data(CONFIG, CONFIG['slots'][0]), finalized_at='today')
-        self.assertEqual(seminar.eligible(invite, self.remote(invite, 'confirmed'), 'confirm', state), 'confirm:today')
-        self.assertEqual(seminar.eligible(invite, self.remote(invite), 'invite', state), 'confirm:today')
-        invite['deliveries']['confirm:today'] = {'status':'sent'}
-        for kind in ('confirm', 'invite'):
-            self.assertFalse(seminar.eligible(invite, self.remote(invite), kind, state))
-
-    def test_retired_conditional_reply_is_unfinished_and_check_mail_is_rejected(self):
-        invite = self.invites()[0]
-        invite['deliveries']['invite:' + invite['revision']] = dict(status='sent')
-        response = dict(answers={slot['id']:'if_needed' for slot in CONFIG['slots']})
-        self.assertEqual(seminar.eligible(invite, response, 'remind'), 'remind:' + invite['revision'])
-        self.assertFalse(seminar.eligible(invite, response, 'check'))
-        with self.assertRaises(ValueError):
-            seminar.message_content(CONFIG, seminar.settings(), invite, 'check')
-
-    def test_calendar_cannot_be_sent_before_finalization(self):
-        with self.assertRaisesRegex(ValueError, 'Finalize'):
-            seminar.message_content(CONFIG, seminar.settings(), self.invites()[0], 'confirm')
 
 
     def test_backend_cannot_send_admin_secret_to_another_host(self):
@@ -274,7 +224,8 @@ class SeminarTests(unittest.TestCase):
             self.assertNotEqual(second['revision'], first['revision'])
             self.assertEqual(second['deliveries'], {})
             self.assertIn('event=seminar-2#token=', seminar.invitation_url(config, second))
-            self.assertIn('event=seminar-2#token=', seminar.message_content(config, seminar.settings(), second, 'invite')['body'])
+            draft = dict(subject='Seminar 2', body='Open: {invitation_link}')
+            self.assertIn('event=seminar-2#token=', seminar.message_content(config, seminar.settings(), second, draft=draft)['body'])
         self.assertEqual(self.invites()[0], first)
 
     def test_onsite_mail_and_calendar_cover_both_dates(self):
@@ -283,11 +234,12 @@ class SeminarTests(unittest.TestCase):
             config = seminar.load_config()
             invite = seminar.load_invitations(config)[0]
             event = seminar.event_data(config, config['slots'][0])
-            mail = seminar.message_content(config, seminar.settings(), invite, 'confirm', {'final_event':event})
+            schedule_text = seminar.when(event, config['timezone'], config['daily_hours'])
+            mail = seminar.message_content(config, seminar.settings(), invite, schedule_text=schedule_text,
+                                           calendar_events=[dict(event_id='onsite', event=event)])
             plain = mail['body']
             self.assertIn('Monday, 02 November 2026', plain)
             self.assertIn('Tuesday, 03 November 2026', plain)
-            self.assertIn('onsite meeting', str(mail['subject']))
             self.assertEqual(len(mail['attachments']), 2)
             for part in mail['attachments']:
                 self.assertEqual(part['content'].count('BEGIN:VEVENT'), 1)
@@ -329,7 +281,9 @@ class SeminarTests(unittest.TestCase):
         seminar.validate_poll(poll)
         invite = dict(self.invites()[0], poll=poll)
         event = seminar.event_data(config, config['slots'][0])
-        mail = seminar.message_content(config, seminar.settings(), invite, 'confirm', {'final_event':event})
+        schedule_text = seminar.when(event, poll['timezone'], poll['daily_hours'])
+        mail = seminar.message_content(config, seminar.settings(), invite, schedule_text=schedule_text,
+                                       calendar_events=[dict(event_id='onsite', event=event)])
         plain = mail['body']
         self.assertIn('final day 09:00–13:00', plain)
         self.assertEqual(len(mail['attachments']), 3)
@@ -341,7 +295,7 @@ class SeminarTests(unittest.TestCase):
         for line in [b'DTSTART:20261024T070000Z', b'DTEND:20261024T150000Z', b'DTSTART:20261025T080000Z',
                      b'DTEND:20261025T160000Z', b'DTSTART:20261026T080000Z', b'DTEND:20261026T120000Z']:
             self.assertIn(line, calendar)
-        invitation = seminar.message_content(config, seminar.settings(), invite, 'invite')['body']
+        invitation = seminar.message_content(config, seminar.settings(), invite)['body']
         self.assertIn('final day 09:00–13:00', invitation)
         self.assertNotIn('two consecutive days', invitation)
         bad = copy.deepcopy(poll)
@@ -357,6 +311,11 @@ class SeminarTests(unittest.TestCase):
     def test_private_state_permissions(self):
         self.assertEqual((seminar.PRIVATE / 'settings.json').stat().st_mode & 0o777, 0o600)
         self.assertEqual(seminar.PRIVATE.stat().st_mode & 0o777, 0o700)
+
+    def test_given_name_strips_academic_titles_for_greetings(self):
+        self.assertEqual(seminar.given_name('Prof. Dr. Christoph Flath'), 'Christoph')
+        self.assertEqual(seminar.given_name('Dr. Nikolai Stein'), 'Nikolai')
+        self.assertEqual(seminar.given_name('Aabhash Dhakal'), 'Aabhash')
 
 
 if __name__ == '__main__':

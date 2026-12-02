@@ -1,12 +1,25 @@
 import {renderCalendar} from './calendar.js';
 import {apiFetch, loadConfig, serviceNotice} from './api.js';
-import {$, element, selectEvent, slotLabel, eventHref, durationLabel, deadlineLabel, preserveInvitationLinks, answeredCount, activeSlots, responseComplete, eventFinished, loadProgramme, nextEvent, nextSeminar, eventDisclosure, eventTimeline, programmeProgress, showSavedResponse, renderProgramme, renderPresentationNudge} from './shared.js';
+import {$, element, locationIcon, firstName, selectEvent, slotLabel, eventHref, deadlineLabel, preserveInvitationLinks, answeredCount, activeSlots, responseComplete, eventFinished, loadProgramme, nextEvent, nextSeminar, eventOver, eventDisclosure, eventTimeline, programmeProgress, showSavedResponse, renderProgramme, renderPresentationNudge} from './shared.js';
 const token = new URLSearchParams(location.hash.slice(1)).get('token');
 const requestedEvent = new URLSearchParams(location.search).get('event');
 preserveInvitationLinks(token);
 const expandedEvents = new Map();
 let timeline;
-function renderAgendaPreview(container, event, talks = null, invited = false) {
+const DEFAULT_AFFILIATION = 'University of Würzburg';
+const DEFAULT_SEMINAR_VENUE = 'SR 321, Sanderring 2, University of Würzburg';
+
+function previewVenue(event, room = '') {
+  const clean = value => {
+    const text = String(value || '').trim();
+    return !text || /location to be confirmed|test session/i.test(text) ? '' : text;
+  };
+  const place = clean(room) || clean(event.location);
+  if (place) return /university of w[üu]rzburg|jmu/i.test(place) ? place : `${place}, ${DEFAULT_AFFILIATION}`;
+  return event.kind === 'onsite' || event.daily_hours ? '' : DEFAULT_SEMINAR_VENUE;
+}
+
+function renderAgendaPreview(container, event, talks = null, invited = false, room = '') {
   container.replaceChildren();
   const header = element('div', '', 'agenda-preview-heading');
   const count = talks?.length;
@@ -17,11 +30,19 @@ function renderAgendaPreview(container, event, talks = null, invited = false) {
   link.href = 'agenda.html?' + new URLSearchParams({event:event.id}) + (invited ? '#' + new URLSearchParams({token}) : '');
   link.setAttribute('aria-label', 'View agenda for ' + event.name);
   header.append(heading, link); container.append(header);
+  const venue = previewVenue(event, room);
+  if (venue) {
+    const place = element('p', '', 'agenda-preview-venue venue-with-icon');
+    place.append(locationIcon(), document.createTextNode(venue));
+    container.append(place);
+  }
   if (count) {
+    let internalIndex = 0, publicIndex = 0;
     for (const talk of talks) {
       const preview = element('p', '', 'agenda-preview-talk');
-      const names = talk.presenters?.map(person => person.name) || talk.name.split(' & ');
-      preview.append(element('strong', names.map(name => name.trim().split(/\s+/)[0]).join(' & ')));
+      const isPublic = !invited || talk.visibility === 'public';
+      const label = isPublic ? `Public Talk ${++publicIndex}` : `Internal Talk ${++internalIndex}`;
+      preview.append(element('strong', label));
       if (talk.title) preview.append(element('span', ' · ' + talk.title));
       container.append(preview);
     }
@@ -39,8 +60,7 @@ function card(event, invited) {
   const deadline = element('p', '', 'event-reply-deadline'); deadline.hidden = true;
   heading.append(deadline);
   const metadata = element('div', '', 'event-metadata');
-  if (event.kind === 'onsite') metadata.append(element('span', event.semester, 'event-term'), element('span', durationLabel(event)));
-  metadata.hidden = !metadata.childElementCount;
+  metadata.hidden = true;
   const calendar = element('div', '', 'event-calendar');
   renderCalendar(calendar, event);
   const summary = element('div', '', 'event-summary'); summary.hidden = true;
@@ -98,7 +118,7 @@ function renderCard(entry, invitation) {
     entry.link.setAttribute('aria-label', `View ${entry.event.name}`);
     entry.link.href = eventHref(entry.event.id); return;
   }
-  renderAgendaPreview(entry.agenda, entry.event, invitation.presentations || [], true);
+  renderAgendaPreview(entry.agenda, entry.event, invitation.presentations || [], true, invitation.state.programme?.room || invitation.state.final_event?.location || '');
   entry.node.querySelector('[data-organizer-link]')?.remove();
   if (invitation.is_organizer) {
     const manage = element('a', 'Organize event', 'text-link'); manage.dataset.organizerLink = '';
@@ -113,7 +133,7 @@ function renderCard(entry, invitation) {
     entry.status.textContent = 'Your attendance confirmed'; entry.link.textContent = 'View details';
     if (!entry.metadata.querySelector('.event-phase')) entry.metadata.append(element('span', 'Confirmed', 'event-phase'));
     entry.metadata.hidden = false;
-    renderProgramme(entry.programme, invitation.state.programme);
+    renderProgramme(entry.programme, invitation.state.programme, 'h4', {over:eventOver(entry.event, finalEvent)});
   } else if (invitation.state.availability_closed) {
     entry.status.textContent = 'Availability closed'; entry.link.textContent = 'View responses';
   } else {
@@ -210,7 +230,7 @@ async function start() {
         entry.event = {...entry.event, ...data.poll};
         renderDeadline(entry, data.poll, data.final_event, false, data.availability_closed);
         renderCalendar(entry.calendar, entry.event, {confirmed:Boolean(data.final_event), confirmedSlotId:data.final_event?.slot_id, closed:Boolean(data.availability_closed), disabledSlotIds:data.disabled_slot_ids, totals:data.totals, roleTotals:data.role_totals});
-        renderAgendaPreview(entry.agenda, entry.event, data.presentations);
+        renderAgendaPreview(entry.agenda, entry.event, data.presentations, false, data.room || data.final_event?.location || '');
       } catch {
         entry.calendar.append(element('p', 'Availability totals could not be loaded. Please refresh to try again.', 'notice error'));
       }
@@ -226,7 +246,7 @@ async function start() {
   cards.forEach((entry, index) => renderCard(entry, programme[index].invitation));
   const valid = programme.filter(entry => entry.invitation);
   if (!valid.length) throw new Error('Your invitation could not be loaded. Please reopen your email link or contact Aabhash.');
-  const name = element('strong', ''); name.append(element('em', valid[0].invitation.name.trim().split(/\s+/)[0]));
+  const name = element('strong', ''); name.append(element('em', firstName(valid[0].invitation.name)));
   $('home-greeting').replaceChildren('Hello ', name, '. '); $('home-greeting').hidden = false;
   $('home-notice').hidden = true;
   renderProgress(programme);

@@ -19,14 +19,18 @@
     <div class="talk-header-inner">
       <div class="talk-meta-row">
         <div class="talk-meta-left">
-          <time id="talk-date" class="talk-date"></time>
           <span id="talk-event" class="talk-event" hidden></span>
           <span id="talk-visibility" class="talk-badge"></span>
         </div>
         <img class="talk-brand" src="assets/d3.svg" alt="D3 · Data Driven Decisions">
       </div>
       <h1 id="talk-title" class="talk-title"></h1>
-      <p class="talk-byline"><strong id="talk-presenter"></strong><span id="talk-timing" hidden></span></p>
+      <p class="talk-byline"><strong id="talk-presenter"></strong><span id="talk-affiliation" class="talk-affiliation"></span></p>
+      <div class="talk-schedule">
+        <time id="talk-date" class="talk-date"></time>
+        <span id="talk-location" class="talk-location"></span>
+        <span id="talk-timing" class="talk-timing" hidden></span>
+      </div>
       <div id="talk-abstract-block" class="talk-abstract-block">
         <p class="talk-abstract-label">Abstract</p>
         <div id="talk-abstract" class="talk-abstract"></div>

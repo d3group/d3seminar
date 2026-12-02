@@ -75,15 +75,15 @@ class PermissionTests(unittest.TestCase):
         before = self.invitation()
         result = self.api(action='reorder_presentations', ordered_ids=['b'*24, 'a'*24], version=before['presentation_order_version'])
         self.assertEqual(result.status_code, 200)
-        self.assertEqual([row['name'] for row in result.json['presentations']], ['Bea Example', 'Ada Lovelace'])
-        self.assertEqual([row['name'] for row in self.invitation(token='b')['presentations']], ['Bea Example', 'Ada Lovelace'])
+        self.assertEqual([row['name'] for row in result.json['presentations']], ['Prof. Dr. Bea Example', 'Ada Lovelace'])
+        self.assertEqual([row['name'] for row in self.invitation(token='b')['presentations']], ['Prof. Dr. Bea Example', 'Ada Lovelace'])
         self.assertEqual(self.api(action='reorder_presentations', ordered_ids=['a'*24,'b'*24], version=before['presentation_order_version']).status_code, 400)
         self.assertEqual(self.api(action='reorder_presentations', ordered_ids=['b'*24,'b'*24], version=result.json['presentation_order_version']).status_code, 400)
         with self.store.session() as session:
             for key, original in self.talks.items():
                 self.assertEqual(presentations.own(session, key*24), original)
         public = self.api('public-event', token='')
-        self.assertEqual(public.json['presentations'], [{'name':'Bea Example', 'title':self.talks['b']['title'], 'abstract':''},
+        self.assertEqual(public.json['presentations'], [{'name':'Prof. Dr. Bea Example', 'title':self.talks['b']['title'], 'abstract':''},
                                                        {'name':'Ada Lovelace', 'title':self.talks['a']['title'], 'abstract':''}])
         self.assertNotIn('is_organizer', public.json)
 
